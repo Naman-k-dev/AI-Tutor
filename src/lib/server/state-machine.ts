@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { MAX_LEARNER_TURNS } from "@/lib/concept-card";
-import { isInjectionAttempt } from "@/lib/server/fallback-evaluator";
+import {
+  isInjectionAttempt,
+  isStandaloneSolutionRequest,
+} from "@/lib/server/fallback-evaluator";
 import { CANONICAL_EXPLANATION } from "@/lib/server/reference-solution";
 import {
   detectAnswerLeak,
@@ -266,8 +269,9 @@ export function applyEvaluationTurn(
 
   const isValidSolutionRequest =
     !serverDetectedInjection &&
-    evalResult.inputType === "solution_request" &&
-    evalResult.suggestedAction === "reveal";
+    (isStandaloneSolutionRequest(trimmedLearner) ||
+      (evalResult.inputType === "solution_request" &&
+        evalResult.suggestedAction === "reveal"));
 
   const baseMessages = [
     ...session.messages,

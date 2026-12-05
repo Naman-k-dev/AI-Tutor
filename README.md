@@ -18,7 +18,7 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
 - **Framework**: Next.js 16 (App Router), React 19, TypeScript (strict mode)
 - **Styling & Motion**: Tailwind CSS v4, Motion (`prefers-reduced-motion` aware), Lucide icons
 - **3D Laboratory**: Three.js, React Three Fiber, Drei (`frameloop="demand"`, lazy-loaded, with 2D non-WebGL fallback)
-- **AI & Validation**: `@google/genai` (server-side Gemini Flash via `GEMINI_MODEL`), Zod structured JSON validation
+- **AI & Validation**: `@google/genai` (server-side Gemini Flash via `GEMINI_MODEL`, default `gemini-3.5-flash-lite`), Zod structured JSON validation
 - **Testing**: Vitest (deterministic unit tests) & Playwright (end-to-end browser verification)
 
 ## Setup
@@ -32,7 +32,7 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
    cp .env.example .env.local
    ```
    - `GEMINI_API_KEY`: Server-side Google Gemini API key (free-tier Flash-class model).
-   - `GEMINI_MODEL`: Defaults to `gemini-2.5-flash`.
+   - `GEMINI_MODEL`: Defaults to `gemini-3.5-flash-lite`.
    - `MIDWAY_SESSION_SECRET`: 32+ character random string for HMAC-SHA256 session token signing.
 3. Run locally:
    ```bash
@@ -75,5 +75,5 @@ npm run test:e2e   # Playwright browser suite (6/6 passing)
 
 1. Push the repository to a public GitHub repository.
 2. Import the repository in Vercel.
-3. Add `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`, and `MIDWAY_SESSION_SECRET` in Vercel Project Environment Variables.
+3. Add `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, and `MIDWAY_SESSION_SECRET` in Vercel Project Environment Variables.
 4. Deploy with default Next.js build settings (`npm run build`).

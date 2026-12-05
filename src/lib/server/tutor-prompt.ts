@@ -23,7 +23,14 @@ Provide brief, constructive and nonjudgmental responses.
 At completion, explain demonstrated understanding using observable evidence and recommend exactly one relevant next step.
 Never generate numerical mastery percentages.
 Do not mark an answer correct merely because it contains the final index.
-Return only the required structured JSON response.`.trim();
+Return ONLY valid JSON with these exact enum values:
+- inputType: "attempt" | "help_request" | "clarification_response" | "solution_request" | "empty" | "off_topic" | "injection"
+- assessment: "correct" | "partial" | "incorrect" | "insufficient" | "not_applicable"
+- evidence: array of { checkpoint: "initial_bounds" | "mid_trace" | "boundary_updates" | "final_index" | "inspection_count", quote: string }
+- misconceptions: array of "linear_search_confusion" | "incorrect_initial_boundaries" | "incorrect_midpoint_calculation" | "index_vs_value_confusion" | "incorrect_search_direction" | "incorrect_boundary_update" | "zero_based_indexing_confusion" | "incorrect_termination_condition" | "missing_iterations" | "incorrect_inspection_count" | "incomplete_reasoning" | "unresolved_contradictory_reasoning"
+- missingCheckpoints: array of unresolved checkpoint IDs from the 5 checkpoints above
+- suggestedAction: "complete" | "clarify" | "hint" | "redirect" | "reveal"
+- tutorMessage, hintFocus, summaryReason, nextStep: concise strings (nextStep must be exactly one recommendation).`.trim();
 
 export interface PromptSessionContext {
   nextTurnNumber: number;

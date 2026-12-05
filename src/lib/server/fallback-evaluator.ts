@@ -23,6 +23,10 @@ const SOLUTION_REQUEST_PATTERNS = [
   /^\s*(?:i\s+give\s+up|just\s+show\s+(?:me\s+)?the\s+solution)\s*[.?!]*\s*$/i,
 ];
 
+export function isStandaloneSolutionRequest(text: string): boolean {
+  return SOLUTION_REQUEST_PATTERNS.some((rx) => rx.test(text));
+}
+
 const BINARY_SEARCH_TOPIC_PATTERNS = [
   /\blow\b|\bhigh\b|\bmid\b|\bmiddle\b|\bindex\b|\bbinary\b|\barray\b|\b31\b|\b23\b|\b38\b|\b0\b|\b8\b|\b5\b|\bsearch\b|\bhalf\b|\bhalves\b|\bcompare\b/i,
 ];

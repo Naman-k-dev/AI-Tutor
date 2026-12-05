@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
 import { evaluateWithDeterministicFallback } from "@/lib/server/fallback-evaluator";
 import { detectAnswerLeak } from "@/lib/server/reveal-policy";
 import {
@@ -26,8 +27,17 @@ export interface AdapterResult {
   fallbackReason?: string;
 }
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const REQUEST_TIMEOUT_MS = 12_000;
+
+const MODEL_RESPONSE_JSON_SCHEMA = (() => {
+  const schema = z.toJSONSchema(ModelEvaluationSchema) as Record<
+    string,
+    unknown
+  >;
+  delete schema.$schema;
+  return schema;
+})();
 
 function createLiveGeminiClient(apiKey: string): GeminiClientLike {
   const ai = new GoogleGenAI({ apiKey });
@@ -43,6 +53,7 @@ function createLiveGeminiClient(apiKey: string): GeminiClientLike {
         config: {
           systemInstruction,
           responseMimeType: "application/json",
+          responseJsonSchema: MODEL_RESPONSE_JSON_SCHEMA,
           temperature: 0.2,
         },
       });

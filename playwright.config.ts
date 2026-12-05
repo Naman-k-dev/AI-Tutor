@@ -18,7 +18,10 @@ export default defineConfig({
   webServer: {
     command: "npm run start -- -p 3100",
     url: "http://127.0.0.1:3100",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 60_000,
+    env: {
+      GEMINI_API_KEY: "",
+    },
   },
 });
