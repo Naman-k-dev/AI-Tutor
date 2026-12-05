@@ -1,23 +1,31 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
+const geistSans = Geist({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
   display: "swap",
 });
 
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "MIDWAY — Discover, Don't Memorize",
+  title: "MIDWAY — Think in halves.",
   description:
-    "Interactive Binary Search Socratic learning laboratory. Every answer begins with a better question.",
+    "Discover, don't memorize. An interactive Binary Search Socratic learning laboratory.",
 };
 
 export default function RootLayout({
@@ -26,8 +34,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#080D17] text-[#F1F5F9] selection:bg-[#5EEAD4]/20 selection:text-[#5EEAD4]">
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable}`}
+    >
+      <body className="min-h-screen bg-[#0F110D] text-[#F0E5C8] selection:bg-[#7FA8A3]/25 selection:text-[#F0E5C8]">
         {children}
       </body>
     </html>

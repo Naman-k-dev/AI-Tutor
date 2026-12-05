@@ -35,7 +35,7 @@ const LabCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[240px] w-full items-center justify-center rounded-lg border border-slate-700/50 bg-[#080D17] text-xs text-[#94A3B8]">
+      <div className="flex h-[220px] w-full items-center justify-center border-y border-[#C9D4B8]/15 bg-[#0F110D] text-xs text-[#9BA490]">
         Loading 3D Array Blocks...
       </div>
     ),
@@ -48,7 +48,7 @@ const MentorPointCloud = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-full w-full items-center justify-center text-xs text-[#94A3B8]">
+      <div className="flex h-full w-full items-center justify-center text-xs text-[#9BA490]">
         Initializing AI Mentor...
       </div>
     ),
@@ -78,11 +78,9 @@ export function MidwayWorkspace() {
       : false
   );
 
-  // Replay state (active only after completion / authorized reveal)
   const [replayIndex, setReplayIndex] = useState(0);
   const [isReplaying, setIsReplaying] = useState(false);
 
-  // Refs for single-flight and stale runId rejection
   const activeRunIdRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -177,7 +175,6 @@ export function MidwayWorkspace() {
     });
   }, [tutorState?.messages.length, reducedMotion]);
 
-  // Auto-advance replay timer
   useEffect(() => {
     if (!isReplaying || !tutorState?.replayTrace) return;
     const steps = tutorState.replayTrace;
@@ -230,7 +227,6 @@ export function MidwayWorkspace() {
       if (!res.ok || !data.state || !data.sessionToken) {
         throw new Error(data.error || "Submission failed.");
       }
-      // Reject stale response if user started a new run
       if (activeRunIdRef.current !== data.state.runId) {
         return;
       }
@@ -312,37 +308,36 @@ export function MidwayWorkspace() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen bg-[#080D17] text-[#F1F5F9]">
-        {/* Subtle film-grain atmosphere */}
+      <div className="relative min-h-screen overflow-x-hidden bg-[#0F110D] text-[#F0E5C8]">
+        {/* Fine film-grain atmosphere */}
         <div
           aria-hidden="true"
           className="film-grain-overlay pointer-events-none fixed inset-0 z-0"
         />
 
-        {/* Compact Brand Header */}
-        <header className="relative z-10 border-b border-slate-800/90 bg-[#080D17]/95">
+        {/* Minimal Brand Header */}
+        <header className="relative z-10 border-b border-[#C9D4B8]/12 bg-[#0F110D]/90">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="flex items-baseline gap-3">
-              <h1 className="text-lg font-bold tracking-tight text-[#F1F5F9]">
+              <span className="font-mono-num text-sm font-semibold tracking-[0.22em] text-[#F0E5C8]">
                 MIDWAY
-              </h1>
-              <span className="hidden text-xs text-[#94A3B8] sm:inline">
-                Discover, Don&apos;t Memorize · Every answer begins with a
-                better question.
+              </span>
+              <span className="hidden text-xs text-[#9BA490] sm:inline">
+                Discover, don&apos;t memorize.
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <div
                 data-testid="turn-counter"
-                className="font-mono-num rounded border border-slate-700/70 bg-[#111C2D] px-2.5 py-1 text-xs text-[#F1F5F9]"
+                className="font-mono-num border border-[#C9D4B8]/20 bg-[#20251D]/70 px-2.5 py-1 text-xs text-[#F0E5C8]"
               >
                 Turn {tutorState?.turnCount ?? 0} /{" "}
                 {tutorState?.maxTurns ?? 3}
               </div>
               <div
                 data-testid="hint-counter"
-                className="font-mono-num rounded border border-slate-700/70 bg-[#111C2D] px-2.5 py-1 text-xs text-[#FBBF24]"
+                className="font-mono-num border border-[#7FA8A3]/35 bg-[#20251D]/70 px-2.5 py-1 text-xs text-[#7FA8A3]"
               >
                 Hints {tutorState?.hintsUsed ?? 0} /{" "}
                 {tutorState?.maxHints ?? 2}
@@ -353,7 +348,7 @@ export function MidwayWorkspace() {
                   type="button"
                   onClick={handleRevealSolution}
                   disabled={isSubmitting || isStarting}
-                  className="inline-flex items-center gap-1.5 rounded border border-slate-600 bg-[#111C2D] px-3 py-1 text-xs font-medium text-[#F1F5F9] transition hover:border-[#5EEAD4]/60 hover:text-[#5EEAD4] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 border border-[#C9D4B8]/25 bg-transparent px-3 py-1 text-xs font-medium text-[#F0E5C8] transition hover:border-[#7FA8A3] hover:text-[#7FA8A3] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   Show Solution
@@ -365,7 +360,7 @@ export function MidwayWorkspace() {
                   type="button"
                   onClick={startNewRun}
                   disabled={isStarting}
-                  className="inline-flex items-center gap-1.5 rounded bg-[#5EEAD4] px-3 py-1 text-xs font-semibold text-[#080D17] transition hover:bg-[#5EEAD4]/90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 bg-[#F0E5C8] px-3 py-1 text-xs font-medium text-[#0F110D] transition hover:bg-[#C9D4B8] disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Start New Run
@@ -375,115 +370,57 @@ export function MidwayWorkspace() {
           </div>
         </header>
 
-        {/* Persistent Practice Problem Bar */}
-        <section
-          aria-label="Practice Problem"
-          className="relative z-10 border-b border-slate-800/80 bg-[#0D1524]"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
-                Binary Search Lab
-              </span>
-              <span className="font-mono-num text-xs text-[#F1F5F9] sm:text-sm">
-                Array: [{PRACTICE_ARRAY.join(", ")}]
-              </span>
-              <span className="font-mono-num rounded border border-[#5EEAD4]/40 bg-[#5EEAD4]/10 px-2 py-0.5 text-xs font-semibold text-[#5EEAD4]">
-                Target: {PRACTICE_TARGET}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setViewMode((prev) => (prev === "2d" ? "3d" : "2d"))
-                }
-                className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-[#111C2D] px-2.5 py-1 text-xs text-[#94A3B8] transition hover:border-slate-500 hover:text-[#F1F5F9]"
-              >
-                {viewMode === "2d" ? (
-                  <>
-                    <Box className="h-3.5 w-3.5" />
-                    3D Array
-                  </>
-                ) : (
-                  <>
-                    <Grid2x2 className="h-3.5 w-3.5" />
-                    2D Array
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowConceptDrawer((v) => !v)}
-                aria-expanded={showConceptDrawer}
-                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-[#111C2D] px-2.5 py-1 text-xs text-[#94A3B8] transition hover:border-slate-500 hover:text-[#F1F5F9]"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                Concept Card
-                {showConceptDrawer ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <AnimatePresence>
-            {showConceptDrawer && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.18 }}
-                className="overflow-hidden border-t border-slate-800/80 bg-[#080D17]"
-              >
-                <div className="mx-auto grid max-w-7xl gap-4 px-4 py-3 text-xs text-[#94A3B8] sm:grid-cols-2 sm:px-6">
-                  <div>
-                    <p className="mb-1.5 font-semibold text-[#F1F5F9]">
-                      Authoritative Rules
-                    </p>
-                    <ul className="space-y-1">
-                      {CONCEPT_CARD.facts.slice(0, 6).map((f) => (
-                        <li key={f}>• {f}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="mb-1.5 font-semibold text-[#F1F5F9]">
-                      Update &amp; Complexity Rules
-                    </p>
-                    <ul className="space-y-1">
-                      {CONCEPT_CARD.facts.slice(6).map((f) => (
-                        <li key={f}>• {f}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
-
         {/* Provider Fallback Notice */}
         {tutorState?.providerStatus === "fallback" && (
           <div
             role="status"
-            className="border-b border-[#FBBF24]/30 bg-[#FBBF24]/10 px-4 py-1.5 text-center text-xs font-medium text-[#FBBF24]"
+            className="relative z-10 border-b border-[#C9D4B8]/20 bg-[#20251D] px-4 py-1.5 text-center text-xs font-medium text-[#F0E5C8]"
           >
             AI temporarily unavailable — fallback guidance.
           </div>
         )}
 
-        {/* Main Workspace Grid */}
-        <main className="relative z-10 mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
-          {/* Left / Centerpiece Column: Point-Cloud AI Mentor + Array + Replay */}
+        {/* Cohesive Editorial Workspace */}
+        <main className="relative z-10 mx-auto grid max-w-7xl gap-6 px-4 py-5 sm:px-6 lg:grid-cols-12 lg:gap-8 lg:py-6">
+          {/* Left Stage: Editorial Title + 66k Point-Cloud Mentor + Dimensional Array */}
           <div className="space-y-4 lg:col-span-7">
-            {/* Immersive 3D Point-Cloud Mentor Stage */}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h1 className="font-serif-editorial text-3xl leading-none tracking-tight text-[#F0E5C8] sm:text-4xl">
+                  Think in halves.
+                </h1>
+                <p className="mt-1.5 text-xs text-[#9BA490]">
+                  Discover, don&apos;t memorize. Explain your Binary Search
+                  reasoning before revealing the trace.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewMode((prev) => (prev === "2d" ? "3d" : "2d"))
+                  }
+                  className="inline-flex items-center gap-1.5 border border-[#C9D4B8]/20 bg-[#20251D]/60 px-2.5 py-1 text-xs text-[#9BA490] transition hover:border-[#C9D4B8]/40 hover:text-[#F0E5C8]"
+                >
+                  {viewMode === "2d" ? (
+                    <>
+                      <Box className="h-3.5 w-3.5" />
+                      3D Array
+                    </>
+                  ) : (
+                    <>
+                      <Grid2x2 className="h-3.5 w-3.5" />
+                      2D Array
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Immersive Point-Cloud Male Mentor Stage */}
             <div
-              className="relative h-[280px] w-full overflow-hidden rounded-lg border border-slate-800/90 bg-[radial-gradient(ellipse_at_center,rgba(94,234,212,0.06)_0%,rgba(8,13,23,1)_72%)] sm:h-[360px] lg:h-[400px]"
+              className="relative h-[280px] w-full overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(201,212,184,0.06)_0%,rgba(15,17,13,0)_70%)] sm:h-[360px] lg:h-[410px]"
               role="region"
               aria-label="MIDWAY 3D Point-Cloud AI Mentor"
             >
@@ -492,21 +429,17 @@ export function MidwayWorkspace() {
                 isEvaluating={isSubmitting}
                 isCompleted={Boolean(tutorState?.completed)}
               />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#080D17]/95 via-[#080D17]/55 to-transparent px-4 pb-3 pt-8">
-                <div>
-                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#5EEAD4]/80">
-                    Socratic Companion
-                  </p>
-                  <p className="text-xs text-[#F5EFE6]/80">
-                    Every answer begins with a better question.
-                  </p>
-                </div>
-                <span className="hidden text-[11px] text-[#94A3B8] sm:inline">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#0F110D] via-[#0F110D]/55 to-transparent px-4 pb-2.5 pt-8">
+                <span className="font-mono-num text-[11px] uppercase tracking-[0.18em] text-[#7FA8A3]">
+                  Socratic Mentor
+                </span>
+                <span className="hidden text-[11px] text-[#9BA490] sm:inline">
                   Move cursor to illuminate
                 </span>
               </div>
             </div>
 
+            {/* Dimensional Array Strip */}
             {viewMode === "3d" ? (
               <LabCanvas
                 replayStep={activeReplayStep}
@@ -518,8 +451,8 @@ export function MidwayWorkspace() {
 
             {/* Non-spoiling Visual Hint Aid */}
             {tutorState?.visualHintAid && !tutorState.completed && (
-              <div className="flex items-center gap-2 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2.5 text-xs text-[#FBBF24]">
-                <Lightbulb className="h-4 w-4 shrink-0" />
+              <div className="flex items-center gap-2 border-l-2 border-[#7FA8A3] bg-[#20251D]/60 px-3.5 py-2 text-xs text-[#F0E5C8]">
+                <Lightbulb className="h-4 w-4 shrink-0 text-[#7FA8A3]" />
                 <span>{tutorState.visualHintAid.label}</span>
               </div>
             )}
@@ -562,152 +495,128 @@ export function MidwayWorkspace() {
                   }}
                 />
               )}
+          </div>
 
-            {/* Reasoning Evidence & Misconception Map (collapsible on mobile) */}
+          {/* Right Workspace: Practice Problem + Adaptive Conversation + Composer + Checkpoints */}
+          <div className="flex flex-col gap-5 lg:col-span-5">
+            {/* Persistent Practice Problem */}
             <section
-              aria-label="Reasoning Evidence and Misconception Map"
-              className="rounded-lg border border-slate-700/50 bg-[#111C2D] p-3.5 sm:p-4"
+              aria-label="Practice Problem"
+              className="border-b border-[#C9D4B8]/15 pb-3.5"
             >
-              <button
-                type="button"
-                onClick={() => setShowMobileCheckpoints((v) => !v)}
-                aria-expanded={showMobileCheckpoints}
-                className="flex w-full items-center justify-between text-left lg:pointer-events-none"
-              >
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
-                  Reasoning Checkpoints &amp; Misconception Map
-                </h2>
-                <span className="inline-flex items-center gap-1 text-xs text-[#94A3B8] lg:hidden">
-                  <span className="font-mono-num">
-                    {tutorState?.demonstratedCheckpoints.length ?? 0}/5
-                  </span>
-                  {showMobileCheckpoints ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono-num text-[11px] uppercase tracking-wider text-[#7FA8A3]">
+                  Practice Problem
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowConceptDrawer((v) => !v)}
+                  aria-expanded={showConceptDrawer}
+                  className="inline-flex items-center gap-1 text-xs text-[#9BA490] transition hover:text-[#F0E5C8]"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Concept Card
+                  {showConceptDrawer ? (
                     <ChevronUp className="h-3.5 w-3.5" />
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" />
                   )}
-                </span>
-              </button>
-
-              <div
-                className={`${
-                  showMobileCheckpoints ? "block" : "hidden"
-                } lg:block`}
-              >
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  {CONCEPT_CARD.requiredExplanations.map((cp) => {
-                    const done =
-                      tutorState?.demonstratedCheckpoints.includes(cp.id) ??
-                      false;
-                    return (
-                      <div
-                        key={cp.id}
-                        className={`flex items-center gap-2 rounded border px-2.5 py-2 text-xs ${
-                          done
-                            ? "border-[#5EEAD4]/50 bg-[#5EEAD4]/10 text-[#F1F5F9]"
-                            : "border-slate-700/50 bg-[#080D17] text-[#94A3B8]"
-                        }`}
-                      >
-                        <CheckCircle2
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            done ? "text-[#5EEAD4]" : "text-slate-600"
-                          }`}
-                        />
-                        <span>{cp.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {tutorState && tutorState.observedMisconceptions.length > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-700/50 pt-3">
-                    <span className="mr-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                      Observed Gaps:
-                    </span>
-                    {tutorState.observedMisconceptions.map((m) => (
-                      <span
-                        key={m}
-                        className="rounded border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] text-[#FBBF24]"
-                      >
-                        {MISCONCEPTION_LABELS[m]}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                </button>
               </div>
-            </section>
-          </div>
 
-          {/* Right Column: AI Mentor Conversation + Composer + Summary */}
-          <div className="flex flex-col gap-4 lg:col-span-5">
+              <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                <span className="font-mono-num text-xs text-[#F0E5C8] sm:text-sm">
+                  Array: [{PRACTICE_ARRAY.join(", ")}]
+                </span>
+                <span className="font-mono-num border border-[#7FA8A3]/50 bg-[#20251D] px-2 py-0.5 text-xs font-medium text-[#7FA8A3]">
+                  Target: {PRACTICE_TARGET}
+                </span>
+              </div>
+
+              <AnimatePresence>
+                {showConceptDrawer && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="mt-3 overflow-hidden border-t border-[#C9D4B8]/10 pt-2.5 text-xs text-[#9BA490]"
+                  >
+                    <ul className="grid gap-1 sm:grid-cols-2">
+                      {CONCEPT_CARD.facts.map((f) => (
+                        <li key={f}>· {f}</li>
+                      ))}
+                    </ul>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
+
+            {/* Adaptive Conversation & Composer */}
             <section
               aria-label="Socratic Tutor Conversation"
-              className="flex flex-1 flex-col rounded-lg border border-slate-700/60 bg-[#111C2D]"
+              className="flex flex-col gap-3"
             >
-              <div className="border-b border-slate-700/50 px-4 py-3">
-                <h2 className="text-sm font-semibold text-[#F1F5F9]">
-                  Explain Your Binary Search Trace
+              <div>
+                <h2 className="font-serif-editorial text-xl text-[#F0E5C8]">
+                  Explain your trace
                 </h2>
-                <p className="mt-0.5 text-xs text-[#94A3B8]">
-                  Include initial <code className="font-mono-num">low</code>/
+                <p className="mt-0.5 text-xs leading-relaxed text-[#9BA490]">
+                  State initial <code className="font-mono-num">low</code>/
                   <code className="font-mono-num">high</code>, every{" "}
                   <code className="font-mono-num">mid</code> index &amp; value,
                   boundary updates, final index, and middle elements inspected.
                 </p>
               </div>
 
-              {/* Messages */}
-              <div className="max-h-[340px] min-h-[200px] flex-1 space-y-3 overflow-y-auto p-4">
-                {(!tutorState || tutorState.messages.length === 0) && (
-                  <div className="rounded border border-slate-700/50 bg-[#080D17] p-3 text-xs leading-relaxed text-[#94A3B8]">
-                    Welcome to MIDWAY. Trace how Binary Search locates{" "}
-                    <span className="font-mono-num font-semibold text-[#5EEAD4]">
-                      31
-                    </span>{" "}
-                    in{" "}
-                    <span className="font-mono-num text-[#F1F5F9]">
-                      [3, 8, 12, 17, 23, 31, 38, 42, 56]
-                    </span>
-                    . You have up to 3 turns.
-                  </div>
-                )}
+              {/* Adaptive Conversation Stream (grows with messages, no empty box) */}
+              {tutorState && tutorState.messages.length > 0 && (
+                <div className="max-h-[280px] space-y-2.5 overflow-y-auto pr-1">
+                  {tutorState.messages.map((msg) => {
+                    const isLearner = msg.role === "learner";
+                    const tag = isLearner
+                      ? `You · Turn ${msg.turnNumber}`
+                      : msg.action === "hint"
+                        ? `MIDWAY · Hint ${msg.hintLevel ?? ""}`
+                        : msg.action === "clarify"
+                          ? "MIDWAY · Clarification"
+                          : msg.action === "redirect"
+                            ? "MIDWAY · Redirect"
+                            : msg.action === "reveal"
+                              ? "MIDWAY · Canonical Solution"
+                              : "MIDWAY";
 
-                {tutorState?.messages.map((msg) => (
-                  <motion.div
-                    key={msg.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.16 }}
-                    className={`rounded-lg border p-3 text-sm leading-relaxed ${
-                      msg.role === "learner"
-                        ? "ml-6 border-slate-700/60 bg-[#080D17] text-[#F1F5F9]"
-                        : "mr-4 border-[#5EEAD4]/30 bg-[#0D1524] text-[#F1F5F9]"
-                    }`}
-                  >
-                    <div className="mb-1 flex items-center justify-between text-[11px] text-[#94A3B8]">
-                      <span className="font-semibold uppercase tracking-wider">
-                        {msg.role === "learner"
-                          ? `You · Turn ${msg.turnNumber}`
-                          : msg.action === "hint"
-                            ? `MIDWAY · Hint ${msg.hintLevel ?? ""}`
-                            : msg.action === "clarify"
-                              ? "MIDWAY · Clarification"
-                              : msg.action === "reveal"
-                                ? "MIDWAY · Canonical Solution"
-                                : "MIDWAY"}
-                      </span>
-                      {msg.fallbackUsed && (
-                        <span className="text-[10px] text-[#FBBF24]">
-                          Fallback guidance
-                        </span>
-                      )}
-                    </div>
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  </motion.div>
-                ))}
-                <div ref={chatEndRef} />
-              </div>
+                    return (
+                      <motion.div
+                        key={msg.id}
+                        initial={{ opacity: 0, y: 5 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className={`border-l-2 py-2 pl-3 text-sm leading-relaxed ${
+                          isLearner
+                            ? "border-[#9BA490]/40 bg-[#20251D]/35 text-[#F0E5C8]"
+                            : msg.action === "hint"
+                              ? "border-[#7FA8A3] bg-[#20251D]/70 text-[#F0E5C8]"
+                              : msg.action === "redirect"
+                                ? "border-[#C9D4B8]/50 bg-[#20251D]/50 text-[#F0E5C8]/90"
+                                : "border-[#F0E5C8]/70 bg-[#20251D]/60 text-[#F0E5C8]"
+                        }`}
+                      >
+                        <div className="font-mono-num mb-1 flex items-center justify-between text-[11px] uppercase tracking-wider text-[#9BA490]">
+                          <span>{tag}</span>
+                          {msg.fallbackUsed && (
+                            <span className="text-[10px] text-[#C9D4B8]">
+                              Fallback guidance
+                            </span>
+                          )}
+                        </div>
+                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                      </motion.div>
+                    );
+                  })}
+                  <div ref={chatEndRef} />
+                </div>
+              )}
 
               {/* Accessible Live Region */}
               <div className="sr-only" aria-live="polite">
@@ -717,11 +626,10 @@ export function MidwayWorkspace() {
                   : ""}
               </div>
 
-              {/* Error Banner */}
               {errorMsg && (
                 <div
                   role="alert"
-                  className="mx-4 mb-2 flex items-center gap-2 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+                  className="flex items-center gap-2 border-l-2 border-red-400 bg-[#20251D] px-3 py-2 text-xs text-red-200"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{errorMsg}</span>
@@ -729,10 +637,7 @@ export function MidwayWorkspace() {
               )}
 
               {/* Composer */}
-              <form
-                onSubmit={handleSubmit}
-                className="border-t border-slate-700/50 p-3"
-              >
+              <form onSubmit={handleSubmit} className="space-y-2.5">
                 <label htmlFor="learner-input" className="sr-only">
                   Your Binary Search explanation
                 </label>
@@ -757,11 +662,11 @@ export function MidwayWorkspace() {
                       ? "Run completed. Click Start New Run to practice again."
                       : "Explain initial low/high, each mid index & value, boundary updates, final index, and inspection count..."
                   }
-                  className="w-full resize-none rounded border border-slate-700 bg-[#080D17] p-2.5 text-sm text-[#F1F5F9] placeholder:text-slate-500 focus:border-[#5EEAD4] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full resize-none border border-[#C9D4B8]/25 bg-[#20251D]/55 p-3 text-sm text-[#F0E5C8] placeholder:text-[#9BA490]/65 focus:border-[#7FA8A3] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
 
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#94A3B8]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#9BA490]">
                     Do not enter personal information.
                   </span>
 
@@ -772,7 +677,7 @@ export function MidwayWorkspace() {
                       isSubmitting ||
                       Boolean(tutorState?.completed)
                     }
-                    className="inline-flex items-center gap-1.5 rounded bg-[#5EEAD4] px-3.5 py-1.5 text-xs font-semibold text-[#080D17] transition hover:bg-[#5EEAD4]/90 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 bg-[#F0E5C8] px-4 py-2 text-xs font-medium text-[#0F110D] transition hover:bg-[#C9D4B8] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
                     {isSubmitting ? "Evaluating..." : "Submit Reasoning"}
@@ -784,7 +689,7 @@ export function MidwayWorkspace() {
             {/* Completion Understanding Summary */}
             {tutorState?.completed && tutorState.summary && (
               <motion.div
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2 }}
               >
@@ -795,6 +700,79 @@ export function MidwayWorkspace() {
                 />
               </motion.div>
             )}
+
+            {/* Reasoning Checkpoints & Misconception Map (collapsible on mobile) */}
+            <section
+              aria-label="Reasoning Evidence and Misconception Map"
+              className="border-t border-[#C9D4B8]/15 pt-3.5"
+            >
+              <button
+                type="button"
+                onClick={() => setShowMobileCheckpoints((v) => !v)}
+                aria-expanded={showMobileCheckpoints}
+                className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+              >
+                <h2 className="font-mono-num text-[11px] uppercase tracking-wider text-[#9BA490]">
+                  Reasoning Checkpoints
+                </h2>
+                <span className="inline-flex items-center gap-1 text-xs text-[#9BA490] lg:hidden">
+                  <span className="font-mono-num">
+                    {tutorState?.demonstratedCheckpoints.length ?? 0}/5
+                  </span>
+                  {showMobileCheckpoints ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              <div
+                className={`${
+                  showMobileCheckpoints ? "block" : "hidden"
+                } lg:block`}
+              >
+                <ul className="mt-2.5 space-y-1.5">
+                  {CONCEPT_CARD.requiredExplanations.map((cp) => {
+                    const done =
+                      tutorState?.demonstratedCheckpoints.includes(cp.id) ??
+                      false;
+                    return (
+                      <li
+                        key={cp.id}
+                        className={`flex items-center gap-2 text-xs ${
+                          done ? "text-[#F0E5C8]" : "text-[#9BA490]"
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            done ? "text-[#7FA8A3]" : "text-[#9BA490]/35"
+                          }`}
+                        />
+                        <span>{cp.label}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {tutorState && tutorState.observedMisconceptions.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#C9D4B8]/10 pt-2.5">
+                    <span className="font-mono-num mr-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-[#C9D4B8]">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Gaps:
+                    </span>
+                    {tutorState.observedMisconceptions.map((m) => (
+                      <span
+                        key={m}
+                        className="border border-[#C9D4B8]/30 bg-[#20251D] px-2 py-0.5 text-[11px] text-[#F0E5C8]"
+                      >
+                        {MISCONCEPTION_LABELS[m]}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
         </main>
       </div>

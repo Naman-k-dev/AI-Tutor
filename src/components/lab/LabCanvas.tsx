@@ -93,30 +93,30 @@ function ArrayBlock({
   });
 
   const blockColor = isFound
-    ? "#0F3D3E"
+    ? "#243D3A"
     : isMid
-      ? "#3B2F13"
+      ? "#3B3726"
       : isEliminated
-        ? "#0A101D"
-        : "#111C2D";
+        ? "#141611"
+        : "#20251D";
 
   const edgeColor = isFound
-    ? "#5EEAD4"
+    ? "#7FA8A3"
     : isMid
-      ? "#FBBF24"
+      ? "#F0E5C8"
       : isEliminated
-        ? "#1E293B"
+        ? "#2A2F26"
         : replayStep !== null && isInRange
-          ? "#5EEAD4"
-          : "#334155";
+          ? "#7FA8A3"
+          : "#4B5443";
 
   const valueColor = isFound
-    ? "#5EEAD4"
+    ? "#7FA8A3"
     : isMid
-      ? "#FBBF24"
+      ? "#F0E5C8"
       : isEliminated
-        ? "#475569"
-        : "#F1F5F9";
+        ? "#555D4D"
+        : "#F0E5C8";
 
   const markerLabel =
     replayStep === null
@@ -162,7 +162,7 @@ function ArrayBlock({
       <Text
         position={[0, -0.26, 0.34]}
         fontSize={0.16}
-        color="#94A3B8"
+        color="#9BA490"
         anchorX="center"
         anchorY="middle"
       >
@@ -174,7 +174,7 @@ function ArrayBlock({
         <Text
           position={[0, 0.78, 0]}
           fontSize={0.16}
-          color={isFound ? "#5EEAD4" : isMid ? "#FBBF24" : "#94A3B8"}
+          color={isFound ? "#7FA8A3" : isMid ? "#F0E5C8" : "#9BA490"}
           anchorX="center"
           anchorY="middle"
         >
@@ -195,13 +195,13 @@ export function LabCanvas({ replayStep, reducedMotion }: LabCanvasProps) {
   return (
     <WebGLErrorBoundary fallback={<ArrayFallback2D replayStep={replayStep} />}>
       <div
-        className="relative h-[260px] w-full overflow-hidden rounded-lg border border-slate-700/50 bg-[#080D17] sm:h-[320px]"
+        className="relative h-[220px] w-full overflow-hidden border-y border-[#C9D4B8]/15 bg-[#0F110D] sm:h-[250px]"
         role="region"
         aria-label="Interactive 3D Binary Search Array Laboratory"
       >
         {webglOk === null ? (
-          <div className="flex h-full items-center justify-center text-xs text-[#94A3B8]">
-            Initializing 3D Search Laboratory...
+          <div className="flex h-full items-center justify-center text-xs text-[#9BA490]">
+            Initializing 3D Array Laboratory...
           </div>
         ) : (
           <Canvas
@@ -209,20 +209,20 @@ export function LabCanvas({ replayStep, reducedMotion }: LabCanvasProps) {
             dpr={[1, 1.75]}
             camera={{ position: [0, 1.85, 8.8], fov: 36 }}
           >
-            <color attach="background" args={["#080D17"]} />
-            <ambientLight intensity={0.7} />
-            <directionalLight position={[4, 7, 6]} intensity={1.15} color="#F1F5F9" />
-            <directionalLight position={[-5, 3, -4]} intensity={0.45} color="#5EEAD4" />
+            <color attach="background" args={["#0F110D"]} />
+            <ambientLight intensity={0.75} />
+            <directionalLight position={[4, 7, 6]} intensity={1.15} color="#F0E5C8" />
+            <directionalLight position={[-5, 3, -4]} intensity={0.45} color="#7FA8A3" />
 
             <Grid
               position={[0, -0.75, 0]}
               args={[14, 6]}
               cellSize={0.6}
               cellThickness={0.5}
-              cellColor="#1E293B"
+              cellColor="#20251D"
               sectionSize={2.4}
               sectionThickness={0.8}
-              sectionColor="#334155"
+              sectionColor="#363E31"
               fadeDistance={18}
               infiniteGrid={false}
             />

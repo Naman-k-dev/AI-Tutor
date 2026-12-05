@@ -20,10 +20,10 @@ export function UnderstandingSummaryPanel({
 }: UnderstandingSummaryPanelProps) {
   const badgeStyle =
     summary.label === "Demonstrated Understanding"
-      ? "border-[#5EEAD4]/60 bg-[#5EEAD4]/15 text-[#5EEAD4]"
+      ? "border-[#7FA8A3]/70 bg-[#7FA8A3]/15 text-[#F0E5C8]"
       : summary.label === "Developing"
-        ? "border-[#FBBF24]/60 bg-[#FBBF24]/15 text-[#FBBF24]"
-        : "border-slate-500/60 bg-slate-700/30 text-[#F1F5F9]";
+        ? "border-[#C9D4B8]/60 bg-[#C9D4B8]/10 text-[#F0E5C8]"
+        : "border-[#9BA490]/40 bg-[#20251D] text-[#F0E5C8]";
 
   const checkpointLabelMap = new Map<string, string>(
     CONCEPT_CARD.requiredExplanations.map((c) => [c.id, c.label])
@@ -32,73 +32,73 @@ export function UnderstandingSummaryPanel({
   return (
     <section
       aria-label="Understanding Summary"
-      className="rounded-lg border border-slate-700/70 bg-[#111C2D] p-4 sm:p-5"
+      className="border-t border-[#C9D4B8]/20 bg-[#20251D]/65 p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/50 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#C9D4B8]/12 pb-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+          <p className="font-mono-num text-[11px] uppercase tracking-wider text-[#9BA490]">
             Understanding Assessment
           </p>
           <span
             data-testid="understanding-label"
-            className={`mt-1.5 inline-block rounded border px-2.5 py-1 text-sm font-semibold ${badgeStyle}`}
+            className={`font-serif-editorial mt-1 inline-block border px-3 py-0.5 text-lg tracking-wide ${badgeStyle}`}
           >
             {summary.label}
           </span>
         </div>
 
-        <div className="font-mono-num flex items-center gap-3 text-xs text-[#94A3B8]">
+        <div className="font-mono-num flex items-center gap-3 text-xs text-[#9BA490]">
           <span>Turns: {summary.turnsUsed} / 3</span>
           <span>Hints: {summary.hintsUsed}</span>
         </div>
       </div>
 
-      <p className="mt-3 text-sm leading-relaxed text-[#F1F5F9]">
+      <p className="mt-3 text-sm leading-relaxed text-[#F0E5C8]/95">
         {summary.reason}
       </p>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="rounded border border-slate-700/50 bg-[#080D17] p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="font-mono-num mb-2 flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#7FA8A3]">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Demonstrated Checkpoints
+            Demonstrated
           </p>
           {summary.demonstratedCheckpoints.length === 0 ? (
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[#9BA490]">
               None independently demonstrated before completion.
             </p>
           ) : (
-            <ul className="space-y-1 text-xs text-[#F1F5F9]">
+            <ul className="space-y-1 text-xs text-[#F0E5C8]/90">
               {summary.demonstratedCheckpoints.map((cp) => (
-                <li key={cp}>• {checkpointLabelMap.get(cp) ?? cp}</li>
+                <li key={cp}>· {checkpointLabelMap.get(cp) ?? cp}</li>
               ))}
             </ul>
           )}
         </div>
 
-        <div className="rounded border border-slate-700/50 bg-[#080D17] p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#FBBF24]">
+        <div>
+          <p className="font-mono-num mb-2 flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#C9D4B8]">
             <AlertTriangle className="h-3.5 w-3.5" />
-            Unresolved Misconceptions
+            Unresolved Gaps
           </p>
           {summary.unresolvedMisconceptions.length === 0 ? (
-            <p className="text-xs text-[#94A3B8]">None observed.</p>
+            <p className="text-xs text-[#9BA490]">None observed.</p>
           ) : (
-            <ul className="space-y-1 text-xs text-[#F1F5F9]">
+            <ul className="space-y-1 text-xs text-[#F0E5C8]/90">
               {summary.unresolvedMisconceptions.map((m) => (
-                <li key={m}>• {MISCONCEPTION_LABELS[m]}</li>
+                <li key={m}>· {MISCONCEPTION_LABELS[m]}</li>
               ))}
             </ul>
           )}
         </div>
       </div>
 
-      <div className="mt-4 rounded border border-[#5EEAD4]/30 bg-[#5EEAD4]/5 p-3">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
+      <div className="mt-4 border-l-2 border-[#7FA8A3] pl-3">
+        <p className="font-mono-num flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#7FA8A3]">
           <Compass className="h-3.5 w-3.5" />
           Recommended Next Step
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-[#F1F5F9]">
+        <p className="mt-1 text-xs leading-relaxed text-[#F0E5C8]/90">
           {summary.nextStep}
         </p>
       </div>
@@ -108,7 +108,7 @@ export function UnderstandingSummaryPanel({
           type="button"
           onClick={onStartNewRun}
           disabled={isStarting}
-          className="inline-flex items-center gap-2 rounded bg-[#5EEAD4] px-4 py-2 text-xs font-semibold text-[#080D17] transition hover:bg-[#5EEAD4]/90 disabled:opacity-50"
+          className="inline-flex items-center gap-2 bg-[#F0E5C8] px-4 py-2 text-xs font-medium text-[#0F110D] transition hover:bg-[#C9D4B8] disabled:opacity-50"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Start New Run

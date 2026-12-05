@@ -16,7 +16,10 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     });
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "MIDWAY" })).toBeVisible();
+    await expect(page.getByText("MIDWAY", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Think in halves." })
+    ).toBeVisible();
     await expect(
       page.getByText("Array: [3, 8, 12, 17, 23, 31, 38, 42, 56]")
     ).toBeVisible();

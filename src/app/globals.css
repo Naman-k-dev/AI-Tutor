@@ -1,23 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --bg-midnight: #080d17;
-  --surface-elevated: #111c2d;
-  --surface-subtle: #0d1524;
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --accent-teal: #5eead4;
-  --accent-cream: #f5efe6;
-  --accent-amber: #fbbf24;
-  --border-hairline: rgba(148, 163, 184, 0.16);
+  --bg-obsidian: #0f110d;
+  --surface-elevated: #20251d;
+  --text-primary: #f0e5c8;
+  --text-secondary: #9ba490;
+  --particle-sage: #c9d4b8;
+  --accent-technical: #7fa8a3;
+  --border-hairline: rgba(201, 212, 184, 0.14);
 }
 
 html,
 body {
-  background-color: var(--bg-midnight);
+  background-color: var(--bg-obsidian);
   color: var(--text-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-editorial {
+  font-family: var(--font-serif), Georgia, serif;
 }
 
 .font-mono-num {
@@ -31,18 +33,18 @@ body {
   opacity: 0.032;
 }
 
-/* Custom thin scrollbar for chat & evidence panels */
+/* Custom thin scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
-  border-radius: 3px;
+  background: rgba(201, 212, 184, 0.2);
+  border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(201, 212, 184, 0.35);
 }

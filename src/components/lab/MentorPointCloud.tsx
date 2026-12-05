@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { generateSculptedMaleBustPoints } from "@/lib/three/male-bust-sampler";
 
 interface MentorPointCloudProps {
   reducedMotion: boolean;
@@ -42,190 +43,23 @@ function isWebGLAvailable(): boolean {
   }
 }
 
-function mulberry32(seed: number) {
-  let a = seed;
-  return function () {
-    let t = (a += 0x6d2b79f5);
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-interface BustPointData {
-  startPositions: Float32Array;
-  targetPositions: Float32Array;
-  colors: Float32Array;
-  sizes: Float32Array;
-  randoms: Float32Array;
-  count: number;
-}
-
-function generateMentorBustPoints(): BustPointData {
-  const rand = mulberry32(20261205);
-  const total = 7200;
-
-  const startPositions = new Float32Array(total * 3);
-  const targetPositions = new Float32Array(total * 3);
-  const colors = new Float32Array(total * 3);
-  const sizes = new Float32Array(total);
-  const randoms = new Float32Array(total);
-
-  const cream = new THREE.Color("#F5EFE6");
-  const teal = new THREE.Color("#5EEAD4");
-  const sage = new THREE.Color("#6EE7B7");
-  const slate = new THREE.Color("#94A3B8");
-  const tmpColor = new THREE.Color();
-
-  let idx = 0;
-  const pushPoint = (
-    x: number,
-    y: number,
-    z: number,
-    color: THREE.Color,
-    size: number
-  ) => {
-    if (idx >= total) return;
-    const i3 = idx * 3;
-    targetPositions[i3] = x;
-    targetPositions[i3 + 1] = y;
-    targetPositions[i3 + 2] = z;
-
-    // Dispersed spherical cloud for assembly intro
-    const theta = rand() * Math.PI * 2;
-    const phi = Math.acos(2 * rand() - 1);
-    const radius = 2.2 + rand() * 2.4;
-    startPositions[i3] = radius * Math.sin(phi) * Math.cos(theta);
-    startPositions[i3 + 1] = radius * Math.cos(phi) * 0.7;
-    startPositions[i3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
-
-    colors[i3] = color.r;
-    colors[i3 + 1] = color.g;
-    colors[i3 + 2] = color.b;
-
-    sizes[idx] = size;
-    randoms[idx] = rand();
-    idx++;
-  };
-
-  // 1. Stylized male head & jawline (2600 pts)
-  for (let i = 0; i < 2600; i++) {
-    const u = rand() * Math.PI * 2;
-    const v = rand() * 2 - 1; // -1 (chin) to +1 (top)
-    const y = v * 0.47 + 0.04;
-
-    // Angular masculine jaw shaping
-    let rx = 0.355;
-    let rz = 0.39;
-    if (y < -0.05) {
-      const t = Math.min(1, (-0.05 - y) / 0.42);
-      rx = 0.355 * (1 - t * 0.48);
-      rz = 0.39 * (1 - t * 0.36);
-    }
-    const rFactor = Math.sqrt(Math.max(0.04, 1 - v * v * 0.88));
-    let x = Math.cos(u) * rx * rFactor;
-    let z = Math.sin(u) * rz * rFactor;
-
-    // Subtle brow & nose bridge contour (abstract, non-uncanny)
-    if (z > 0.2 && Math.abs(x) < 0.05 && y > -0.1 && y < 0.17) {
-      z += 0.045 * (1 - Math.abs(x) / 0.05);
-    }
-    if (z > 0.22 && y > 0.14 && y < 0.23 && Math.abs(x) < 0.25) {
-      z += 0.022;
-    }
-
-    // Slight jawline squareness
-    if (y < -0.08 && y > -0.32 && Math.abs(x) > 0.14) {
-      x *= 1.06;
-    }
-
-    tmpColor.copy(cream).lerp(slate, 0.25 + rand() * 0.25);
-    pushPoint(x, y, z, tmpColor, 0.85 + rand() * 0.55);
-  }
-
-  // 2. Short, slightly wavy hair (1800 pts)
-  for (let i = 0; i < 1800; i++) {
-    const u = rand() * Math.PI * 2;
-    const v = 0.18 + rand() * 0.82; // upper hemisphere + temples
-    let y = v * 0.49 + 0.06;
-    const rFactor = Math.sqrt(Math.max(0.02, 1 - v * v * 0.84));
-    const wave =
-      0.028 * Math.sin(u * 7.0 + v * 11.0) +
-      0.014 * Math.cos(u * 13.0 - v * 6.0);
-
-    let x = Math.cos(u) * (0.375 + wave) * rFactor;
-    let z = Math.sin(u) * (0.415 + wave) * rFactor;
-
-    // Keep forehead open (swept short male hairline)
-    if (z > 0.19 && y < 0.34 && Math.abs(x) < 0.24) {
-      y < 0.26 ? (z -= 0.04) : (y += 0.06);
-      x *= 0.98;
-    }
-
-    tmpColor.copy(sage).lerp(cream, 0.35 + rand() * 0.35);
-    pushPoint(x, y, z, tmpColor, 0.9 + rand() * 0.65);
-  }
-
-  // 3. Sleek futuristic visor / lens band (650 pts)
-  for (let i = 0; i < 650; i++) {
-    const t = (rand() - 0.5) * 2; // -1 .. 1 across brow
-    const x = t * 0.33;
-    const y = 0.11 + (rand() - 0.5) * 0.075;
-    const z = 0.365 * Math.cos(t * 0.95) + 0.035;
-
-    tmpColor.copy(teal).lerp(cream, rand() * 0.25);
-    pushPoint(x, y, z, tmpColor, 1.05 + rand() * 0.55);
-  }
-
-  // 4. Neck, structured collar & broad male shoulders (2150 pts)
-  for (let i = 0; i < total - 2600 - 1800 - 650; i++) {
-    const section = rand();
-    if (section < 0.22) {
-      // Neck
-      const u = rand() * Math.PI * 2;
-      const y = -0.38 - rand() * 0.38;
-      const x = Math.cos(u) * 0.165;
-      const z = Math.sin(u) * 0.165;
-      tmpColor.copy(slate).lerp(cream, 0.35);
-      pushPoint(x, y, z, tmpColor, 0.8 + rand() * 0.45);
-    } else if (section < 0.42) {
-      // Structured collar
-      const u = rand() * Math.PI * 2;
-      const y = -0.64 - rand() * 0.18;
-      const rExpand = 0.21 + (-0.64 - y) * 0.22;
-      const x = Math.cos(u) * rExpand;
-      const z = Math.sin(u) * (rExpand * 0.92);
-      tmpColor.copy(teal).lerp(slate, 0.55);
-      pushPoint(x, y, z, tmpColor, 0.95 + rand() * 0.5);
-    } else {
-      // Broad shoulders & upper chest
-      const u = rand() * Math.PI * 2;
-      const t = rand(); // 0 (top collar) -> 1 (lower bust)
-      const y = -0.76 - t * 0.68;
-      const shoulderWidth = 0.26 + Math.pow(t, 0.62) * 0.66;
-      const chestDepth = 0.21 + Math.pow(t, 0.7) * 0.14;
-      const x = Math.cos(u) * shoulderWidth;
-      const z = Math.sin(u) * chestDepth;
-      tmpColor.copy(slate).lerp(teal, 0.12 + (1 - t) * 0.18);
-      pushPoint(x, y, z, tmpColor, 0.78 + rand() * 0.55);
-    }
-  }
-
-  return {
-    startPositions,
-    targetPositions,
-    colors,
-    sizes,
-    randoms,
-    count: idx,
-  };
+function getAdaptiveParticleCount(): number {
+  if (typeof window === "undefined") return 28000;
+  const isSmallViewport = window.innerWidth < 1024;
+  const lowCores =
+    typeof navigator !== "undefined" &&
+    typeof navigator.hardwareConcurrency === "number" &&
+    navigator.hardwareConcurrency <= 4;
+  return isSmallViewport || lowCores ? 28000 : 66000;
 }
 
 const VERTEX_SHADER = `
-  attribute vec3 aStartPos;
+  attribute vec3 aRingPos;
+  attribute vec3 aNormal;
   attribute vec3 aColor;
   attribute float aSize;
   attribute float aRandom;
+  attribute float aPart;
 
   uniform float uTime;
   uniform float uAssemble;
@@ -236,78 +70,119 @@ const VERTEX_SHADER = `
 
   varying vec3 vColor;
   varying float vAlpha;
-  varying float vHighlight;
+  varying float vShade;
 
   void main() {
-    float ease = 1.0 - pow(1.0 - uAssemble, 3.0);
-    vec3 pos = mix(aStartPos, position, ease);
+    // Staggered smooth cubic ease for ring-to-character assembly
+    float delay = aRandom * 0.28;
+    float localT = clamp((uAssemble - delay) / (1.0 - delay), 0.0, 1.0);
+    float ease = 1.0 - pow(1.0 - localT, 3.0);
 
-    // Subtle calm breathing once assembled
-    float breath = sin(uTime * 1.15 + pos.y * 1.5) * 0.008 * ease;
+    vec3 pos = mix(aRingPos, position, ease);
+
+    // Very gentle breathing motion once assembled
+    float breath = sin(uTime * 1.05 + pos.y * 1.4) * 0.0055 * ease;
     pos.y += breath;
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    // Cursor-driven rim light
-    vec2 screenPos = pos.xy * 0.75;
-    float pointerDist = length(screenPos - uPointer * vec2(0.9, 0.7));
-    float cursorLight = exp(-pointerDist * 1.8) * 0.55;
+    // World-space normal lighting & rim shading
+    vec3 viewNormal = normalize(normalMatrix * aNormal);
+    vec3 viewDir = normalize(-mvPosition.xyz);
 
-    // One-time diagonal shine sweep after assembly
-    float sweepCoord = (pos.x * 0.5 + pos.y * 0.85);
-    float sweepDist = abs(sweepCoord - uSweep);
-    float sweepGlow = smoothstep(0.35, 0.0, sweepDist) * step(-1.8, uSweep) * step(uSweep, 1.8);
+    // Key directional light from upper-left-front
+    vec3 keyDir = normalize(vec3(-0.45 + uPointer.x * 0.55, 0.55 + uPointer.y * 0.35, 0.8));
+    float diffuse = max(0.0, dot(viewNormal, keyDir));
 
-    // Periodic gentle glints on sparse points
-    float glintWave = sin(uTime * (1.2 + uEvaluating * 1.4) + aRandom * 48.0);
-    float glint = smoothstep(0.94, 1.0, glintWave) * 0.65;
+    // Rim lighting on silhouette edges
+    float facing = max(0.0, dot(viewNormal, viewDir));
+    float rim = pow(1.0 - facing, 2.5) * 0.52;
+
+    // Cursor-driven local light attenuation
+    vec2 screenPos = pos.xy * 0.8;
+    float ptrDist = length(screenPos - uPointer * vec2(0.85, 0.7));
+    float cursorGlow = exp(-ptrDist * 1.65) * 0.36;
+
+    // One-time controlled diagonal light sweep after assembly
+    float sweepCoord = pos.x * 0.55 + pos.y * 0.85;
+    float sweepBand = smoothstep(0.28, 0.0, abs(sweepCoord - uSweep))
+      * step(-1.7, uSweep) * step(uSweep, 1.7);
+
+    // Subtle periodic visor lens glint (aPart == 4.0)
+    float isVisorLens = step(3.5, aPart);
+    float glintCycle = mod(uTime * 0.45, 5.0);
+    float visorSweep = smoothstep(0.14, 0.0, abs((pos.x + 0.45) - glintCycle * 0.35)) * isVisorLens * 0.55;
+
+    // Evaluating pulse & subtle crispness on visor frame/lens
+    float isVisor = step(2.5, aPart);
+    float evalPulse = isVisor * uEvaluating * (0.15 + 0.15 * sin(uTime * 3.5));
+
+    // Clearly attenuate back-facing points to preserve sculptural depth
+    float frontVisibility = smoothstep(-0.25, 0.35, facing);
 
     vColor = aColor;
-    vHighlight = clamp(cursorLight + sweepGlow * 0.85 + glint, 0.0, 1.1);
-    vAlpha = mix(0.2, 0.68, ease);
+    vShade = clamp(0.24 + diffuse * 0.68 + rim + cursorGlow + sweepBand * 0.55 + visorSweep + evalPulse + isVisor * 0.14, 0.15, 1.18);
+    vAlpha = mix(0.35, 0.88, ease) * mix(0.22, 1.0, frontVisibility);
 
-    float sizeBoost = 1.0 + sweepGlow * 0.4 + glint * 0.3;
-    gl_PointSize = (aSize * sizeBoost * 10.5 * uPixelRatio) / max(1.0, -mvPosition.z);
+    // Depth-aware point sizing (smaller, crisp points at 66k density)
+    float baseScale = mix(5.8, 5.1, step(0.5, uPixelRatio - 1.2));
+    float sizeBoost = 1.0 + sweepBand * 0.22 + visorSweep * 0.25;
+    gl_PointSize = (aSize * sizeBoost * baseScale * uPixelRatio) / max(1.0, -mvPosition.z);
   }
 `;
 
 const FRAGMENT_SHADER = `
   varying vec3 vColor;
   varying float vAlpha;
-  varying float vHighlight;
+  varying float vShade;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
-    float dist = length(uv);
-    if (dist > 0.5) discard;
+    float dist2 = dot(uv, uv);
+    if (dist2 > 0.25) discard;
 
-    float core = smoothstep(0.5, 0.08, dist);
-    vec3 highlightTint = vec3(0.96, 0.94, 0.90);
-    vec3 finalColor = mix(vColor, highlightTint, clamp(vHighlight * 0.55, 0.0, 0.75));
-    float alpha = core * vAlpha * (0.78 + vHighlight * 0.25);
+    // Soft Gaussian sprite falloff without harsh edges or blowout
+    float gauss = exp(-dist2 * 14.0);
+    vec3 creamHighlight = vec3(0.94, 0.90, 0.78);
+    vec3 litColor = vColor * vShade;
+    litColor = mix(litColor, creamHighlight, clamp((vShade - 0.85) * 0.65, 0.0, 0.55));
 
-    gl_FragColor = vec4(finalColor, alpha);
+    float alpha = gauss * vAlpha;
+    if (alpha < 0.025) discard;
+
+    gl_FragColor = vec4(litColor, alpha);
   }
 `;
 
-function DustParticles({ reducedMotion }: { reducedMotion: boolean }) {
+function DustParticles({
+  count,
+  reducedMotion,
+  isPaused,
+}: {
+  count: number;
+  reducedMotion: boolean;
+  isPaused: boolean;
+}) {
   const ref = useRef<THREE.Points>(null);
-  const { positions } = useMemo(() => {
-    const rand = mulberry32(9911);
-    const count = 150;
+  const positions = useMemo(() => {
     const arr = new Float32Array(count * 3);
+    let seed = 4421;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
     for (let i = 0; i < count; i++) {
-      arr[i * 3] = (rand() - 0.5) * 6.5;
-      arr[i * 3 + 1] = (rand() - 0.5) * 4.5;
-      arr[i * 3 + 2] = (rand() - 0.5) * 3.5 - 0.8;
+      arr[i * 3] = (nextRand() - 0.5) * 5.2;
+      arr[i * 3 + 1] = (nextRand() - 0.5) * 3.8;
+      arr[i * 3 + 2] = (nextRand() - 0.5) * 2.8 - 0.6;
     }
-    return { positions: arr };
-  }, []);
+    return arr;
+  }, [count]);
 
   useFrame((state) => {
-    if (!ref.current || reducedMotion) return;
-    ref.current.rotation.y = state.clock.elapsedTime * 0.025;
+    if (!ref.current || reducedMotion || isPaused) return;
+    ref.current.rotation.y = state.clock.elapsedTime * 0.018;
   });
 
   return (
@@ -316,10 +191,10 @@ function DustParticles({ reducedMotion }: { reducedMotion: boolean }) {
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
       <pointsMaterial
-        size={0.022}
-        color="#94A3B8"
+        size={0.016}
+        color="#C9D4B8"
         transparent
-        opacity={0.35}
+        opacity={0.28}
         sizeAttenuation
         depthWrite={false}
       />
@@ -328,28 +203,35 @@ function DustParticles({ reducedMotion }: { reducedMotion: boolean }) {
 }
 
 function MentorBustScene({
+  particleCount,
   reducedMotion,
   isEvaluating,
+  isPaused,
   onAssembleProgress,
 }: {
+  particleCount: number;
   reducedMotion: boolean;
   isEvaluating: boolean;
+  isPaused: boolean;
   onAssembleProgress: (p: number) => void;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const assembleRef = useRef(reducedMotion ? 1 : 0);
-  const sweepRef = useRef(reducedMotion ? 2.5 : -2.2);
+  const sweepRef = useRef(reducedMotion ? 2.4 : -1.9);
   const reportedDoneRef = useRef(reducedMotion);
   const { pointer, gl } = useThree();
 
-  const bust = useMemo(() => generateMentorBustPoints(), []);
+  const bust = useMemo(
+    () => generateSculptedMaleBustPoints(particleCount),
+    [particleCount]
+  );
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uAssemble: { value: reducedMotion ? 1 : 0 },
-      uSweep: { value: reducedMotion ? 2.5 : -2.2 },
+      uSweep: { value: reducedMotion ? 2.4 : -1.9 },
       uPointer: { value: new THREE.Vector2(0, 0) },
       uEvaluating: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) },
@@ -358,13 +240,18 @@ function MentorBustScene({
   );
 
   useFrame((state, delta) => {
-    if (!materialRef.current || !groupRef.current) return;
+    if (!materialRef.current || !groupRef.current || isPaused) return;
 
+    const clampedDelta = Math.min(delta, 0.05);
     materialRef.current.uniforms.uTime!.value = state.clock.elapsedTime;
     materialRef.current.uniforms.uEvaluating!.value = isEvaluating ? 1.0 : 0.0;
 
+    // 2.6-second ring-to-character assembly
     if (assembleRef.current < 1) {
-      assembleRef.current = Math.min(1, assembleRef.current + delta * 0.72);
+      assembleRef.current = Math.min(
+        1,
+        assembleRef.current + clampedDelta / 2.6
+      );
       materialRef.current.uniforms.uAssemble!.value = assembleRef.current;
       onAssembleProgress(assembleRef.current);
     } else if (!reportedDoneRef.current) {
@@ -372,43 +259,53 @@ function MentorBustScene({
       onAssembleProgress(1);
     }
 
-    // One-time shine sweep after assembly
-    if (assembleRef.current >= 0.98 && sweepRef.current < 2.2) {
-      sweepRef.current += delta * 2.1;
+    // One controlled diagonal light sweep after assembly
+    if (assembleRef.current >= 0.96 && sweepRef.current < 2.1) {
+      sweepRef.current += clampedDelta * 1.9;
       materialRef.current.uniforms.uSweep!.value = sweepRef.current;
     }
 
-    // Gentle cursor-driven light & head tracking
     const targetX = reducedMotion ? 0 : pointer.x;
     const targetY = reducedMotion ? 0 : pointer.y;
 
     const uPtr = materialRef.current.uniforms.uPointer!.value as THREE.Vector2;
-    uPtr.x += (targetX - uPtr.x) * Math.min(1, delta * 5);
-    uPtr.y += (targetY - uPtr.y) * Math.min(1, delta * 5);
+    uPtr.x += (targetX - uPtr.x) * Math.min(1, clampedDelta * 4.5);
+    uPtr.y += (targetY - uPtr.y) * Math.min(1, clampedDelta * 4.5);
 
     if (!reducedMotion) {
-      const targetRotY = targetX * 0.16;
-      const targetRotX = -targetY * 0.08;
+      const idleYaw = Math.sin(state.clock.elapsedTime * 0.4) * 0.025;
+      const targetRotY = targetX * 0.14 + idleYaw;
+      const targetRotX = -targetY * 0.06;
       groupRef.current.rotation.y +=
-        (targetRotY - groupRef.current.rotation.y) * Math.min(1, delta * 3.5);
+        (targetRotY - groupRef.current.rotation.y) *
+        Math.min(1, clampedDelta * 3.2);
       groupRef.current.rotation.x +=
-        (targetRotX - groupRef.current.rotation.x) * Math.min(1, delta * 3.5);
+        (targetRotX - groupRef.current.rotation.x) *
+        Math.min(1, clampedDelta * 3.2);
     }
   });
 
   return (
     <>
-      <DustParticles reducedMotion={reducedMotion} />
-      <group ref={groupRef} position={[0, 0.25, 0]}>
+      <DustParticles
+        count={particleCount > 40000 ? 220 : 100}
+        reducedMotion={reducedMotion}
+        isPaused={isPaused}
+      />
+      <group ref={groupRef} position={[0, 0.28, 0]}>
         <points>
           <bufferGeometry>
             <bufferAttribute
               attach="attributes-position"
-              args={[bust.targetPositions, 3]}
+              args={[bust.positions, 3]}
             />
             <bufferAttribute
-              attach="attributes-aStartPos"
-              args={[bust.startPositions, 3]}
+              attach="attributes-aRingPos"
+              args={[bust.ringPositions, 3]}
+            />
+            <bufferAttribute
+              attach="attributes-aNormal"
+              args={[bust.normals, 3]}
             />
             <bufferAttribute
               attach="attributes-aColor"
@@ -422,6 +319,10 @@ function MentorBustScene({
               attach="attributes-aRandom"
               args={[bust.randoms, 1]}
             />
+            <bufferAttribute
+              attach="attributes-aPart"
+              args={[bust.partIds, 1]}
+            />
           </bufferGeometry>
           <shaderMaterial
             ref={materialRef}
@@ -429,8 +330,9 @@ function MentorBustScene({
             fragmentShader={FRAGMENT_SHADER}
             uniforms={uniforms}
             transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
+            depthTest
+            depthWrite
+            blending={THREE.NormalBlending}
           />
         </points>
       </group>
@@ -440,37 +342,38 @@ function MentorBustScene({
 
 function MentorFallbackSvg() {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(94,234,212,0.08),transparent_65%)] p-6">
+    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(127,168,163,0.08),transparent_65%)] p-6">
       <svg
         viewBox="0 0 180 200"
-        className="h-48 w-44 text-[#5EEAD4]"
-        aria-label="Stylized point-cloud AI mentor silhouette"
+        className="h-48 w-44 text-[#C9D4B8]"
+        aria-label="Sculpted point-cloud AI mentor silhouette"
       >
-        <circle
+        <ellipse
           cx="90"
-          cy="64"
-          r="30"
+          cy="66"
+          rx="27"
+          ry="34"
           fill="none"
           stroke="currentColor"
           strokeWidth="1.5"
           strokeDasharray="2 4"
         />
         <path
-          d="M66 58 Q90 52 114 58"
+          d="M65 59 Q90 53 115 59"
           fill="none"
-          stroke="#5EEAD4"
+          stroke="#7FA8A3"
           strokeWidth="3"
           strokeLinecap="round"
         />
         <path
-          d="M40 165 C40 120 64 108 90 108 C116 108 140 120 140 165"
+          d="M36 172 C38 124 64 110 90 110 C116 110 142 124 144 172"
           fill="none"
-          stroke="#94A3B8"
+          stroke="#9BA490"
           strokeWidth="1.5"
           strokeDasharray="2 4"
         />
       </svg>
-      <p className="mt-2 text-xs text-[#94A3B8]">
+      <p className="mt-2 text-xs text-[#9BA490]">
         MIDWAY AI Mentor (2D Fallback Mode)
       </p>
     </div>
@@ -482,10 +385,34 @@ export function MentorPointCloud({
   isEvaluating,
   isCompleted,
 }: MentorPointCloudProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [webglOk] = useState<boolean>(() => isWebGLAvailable());
+  const [particleCount] = useState<number>(() => getAdaptiveParticleCount());
   const [assembleProgress, setAssembleProgress] = useState<number>(
     reducedMotion ? 1 : 0
   );
+  const [isVisible, setIsVisible] = useState(true);
+  const [isTabActive, setIsTabActive] = useState(true);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setIsTabActive(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]) setIsVisible(entries[0].isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   if (!webglOk) {
     return <MentorFallbackSvg />;
@@ -493,75 +420,74 @@ export function MentorPointCloud({
 
   const effectiveProgress = reducedMotion ? 1 : assembleProgress;
   const pct = Math.round(effectiveProgress * 100);
+  const isPaused = !isVisible || !isTabActive;
 
   return (
     <MentorWebGLErrorBoundary fallback={<MentorFallbackSvg />}>
-      <div className="relative h-full w-full select-none">
+      <div
+        ref={containerRef}
+        className="relative h-full w-full select-none"
+      >
         <Canvas
           dpr={[1, 1.75]}
-          camera={{ position: [0, 0.05, 3.1], fov: 38 }}
-          gl={{ antialias: true, alpha: true }}
+          camera={{ position: [0, 0.02, 2.85], fov: 36 }}
+          gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         >
           <MentorBustScene
+            particleCount={particleCount}
             reducedMotion={reducedMotion}
             isEvaluating={isEvaluating}
+            isPaused={isPaused}
             onAssembleProgress={setAssembleProgress}
           />
         </Canvas>
 
-        {/* Subtle loading ring during dot assembly */}
+        {/* Circular loading ring during 2.6s ring-to-character assembly */}
         {effectiveProgress < 0.99 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="flex flex-col items-center gap-2">
-              <div className="relative h-11 w-11">
-                <svg className="h-11 w-11 -rotate-90" viewBox="0 0 36 36">
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15"
-                    fill="none"
-                    stroke="rgba(148,163,184,0.2)"
-                    strokeWidth="2"
-                  />
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15"
-                    fill="none"
-                    stroke="#5EEAD4"
-                    strokeWidth="2"
-                    strokeDasharray="94.2"
-                    strokeDashoffset={94.2 * (1 - effectiveProgress)}
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-              <span className="font-mono-num text-[11px] tracking-wider text-[#94A3B8]">
+              <svg className="h-11 w-11 -rotate-90" viewBox="0 0 36 36">
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="15"
+                  fill="none"
+                  stroke="rgba(201,212,184,0.18)"
+                  strokeWidth="1.5"
+                />
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="15"
+                  fill="none"
+                  stroke="#7FA8A3"
+                  strokeWidth="1.5"
+                  strokeDasharray="94.2"
+                  strokeDashoffset={94.2 * (1 - effectiveProgress)}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span className="font-mono-num text-[11px] tracking-wider text-[#9BA490]">
                 {pct}%
               </span>
             </div>
           </div>
         )}
 
-        {/* Quiet stage status */}
-        <div className="pointer-events-none absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#94A3B8]">
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              isEvaluating
-                ? "animate-pulse bg-[#FBBF24]"
-                : isCompleted
-                  ? "bg-[#5EEAD4]"
-                  : "bg-[#5EEAD4]/70"
-            }`}
-          />
-          <span className="tracking-wide uppercase">
-            {isEvaluating
-              ? "Evaluating reasoning"
-              : isCompleted
-                ? "Session complete"
-                : "Socratic Mentor Active"}
-          </span>
-        </div>
+        {(isEvaluating || isCompleted) && (
+          <div className="pointer-events-none absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#9BA490]">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isEvaluating
+                  ? "animate-pulse bg-[#F0E5C8]"
+                  : "bg-[#7FA8A3]"
+              }`}
+            />
+            <span className="font-mono-num tracking-wider uppercase">
+              {isEvaluating ? "Evaluating reasoning" : "Run complete"}
+            </span>
+          </div>
+        )}
       </div>
     </MentorWebGLErrorBoundary>
   );
