@@ -26,6 +26,7 @@ import {
   RotateCcw,
   SearchCheck,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Sun,
   Undo2,
@@ -61,10 +62,18 @@ import {
 } from "@/components/lab/CommandPalette";
 import { ExpandedArrayDialog } from "@/components/lab/ExpandedArrayDialog";
 import type { MentorInteractionState } from "@/components/lab/MentorPointCloud";
+import { MisconceptionJourney } from "@/components/lab/MisconceptionJourney";
+import { ReasoningUniverse } from "@/components/lab/ReasoningUniverse";
 import { ReplayControls } from "@/components/lab/ReplayControls";
 import { SettingsModal } from "@/components/lab/SettingsModal";
 import { StructuredTraceBuilder } from "@/components/lab/StructuredTraceBuilder";
 import { UnderstandingSummaryPanel } from "@/components/lab/UnderstandingSummaryPanel";
+
+const CopilotOverlay = dynamic(
+  () =>
+    import("@/components/lab/CopilotOverlay").then((m) => m.CopilotOverlay),
+  { ssr: false }
+);
 
 const MentorPointCloud = dynamic(
   () =>
@@ -203,6 +212,11 @@ export function MidwayWorkspace() {
     "free"
   );
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [replayNarration, setReplayNarration] = useState(false);
+  const [intelligenceView, setIntelligenceView] = useState<
+    "checkpoints" | "universe"
+  >("checkpoints");
   const [respondingPulse, setRespondingPulse] = useState(false);
   const [learnerDraft, setLearnerDraft] = useState<LearnerArrayDraft>({
     low: null,
@@ -269,9 +283,11 @@ export function MidwayWorkspace() {
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const arraySectionRef = useRef<HTMLElement | null>(null);
   const expandBtnRef = useRef<HTMLButtonElement | null>(null);
+  const copilotBtnRef = useRef<HTMLButtonElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const inputValueRef = useRef(inputValue);
+  const speakTtsRef = useRef<(id: string, text: string) => void>(() => {});
   const stopTtsRef = useRef<() => void>(() => {});
   const cancelDictationRef = useRef<() => void>(() => {});
   const respondingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -300,9 +316,10 @@ export function MidwayWorkspace() {
   }, [inputValue]);
 
   useEffect(() => {
+    speakTtsRef.current = tts.speak;
     stopTtsRef.current = tts.stop;
     cancelDictationRef.current = dictation.cancelListening;
-  }, [tts.stop, dictation.cancelListening]);
+  }, [tts.speak, tts.stop, dictation.cancelListening]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -359,6 +376,7 @@ export function MidwayWorkspace() {
     setStatusNotice(null);
     setIsReplaying(false);
     setIsReplayView(false);
+    setReplayNarration(false);
     setReplayIndex(0);
     setExpandedModalOpen(false);
     setIsUserScrolledUp(false);
@@ -531,6 +549,14 @@ export function MidwayWorkspace() {
       }
       if (data.state.replayTrace && data.state.replayTrace.length > 0) {
         setReplayIndex(0);
+      }
+      const newestMsg = data.state.messages.at(-1);
+      if (
+        newestMsg?.role === "tutor" &&
+        preferences.autoSpeakReplies &&
+        preferences.voiceReadAloudEnabled
+      ) {
+        tts.speak(newestMsg.id, newestMsg.content);
       }
     } catch (err) {
       if ((err as Error)?.name === "AbortError" || seq !== actionSeqRef.current) {
@@ -719,6 +745,25 @@ export function MidwayWorkspace() {
       ? (tutorState.replayTrace[replayIndex] ?? null)
       : null;
 
+  // Keep replay narration synchronized with current step and stop immediately when leaving or stepping
+  useEffect(() => {
+    if (!isReplayView || !replayNarration || !activeReplayStep) {
+      return;
+    }
+    stopTtsRef.current();
+    speakTtsRef.current(
+      `replay-step-${activeReplayStep.iteration}`,
+      `Step ${activeReplayStep.iteration}. ${activeReplayStep.explanation}`
+    );
+    return () => {
+      stopTtsRef.current();
+    };
+  }, [
+    isReplayView,
+    replayNarration,
+    activeReplayStep,
+  ]);
+
   const canShowFoundSummary =
     Boolean(tutorState?.completed) &&
     Boolean(tutorState?.replayTrace) &&
@@ -728,33 +773,55 @@ export function MidwayWorkspace() {
     .reverse()
     .find((m) => m.role === "tutor");
 
+  const transcriptReady =
+    !dictation.isListening &&
+    dictation.canUndo &&
+    inputValue.trim().length > 0 &&
+    !isSubmitting &&
+    !tutorState?.completed;
+
   const mentorState: MentorInteractionState = isSubmitting
-    ? "processing"
+    ? "thinking"
     : dictation.isListening
       ? "listening"
       : tts.speakingMsgId !== null && !tts.isPaused
         ? "speaking"
-        : respondingPulse
-          ? "responding"
-          : tutorState?.completed
-            ? "completed"
-            : tutorState?.providerStatus === "fallback"
-              ? "provider_unavailable"
-              : "idle";
+        : transcriptReady
+          ? "transcript_ready"
+          : respondingPulse
+            ? "responding"
+            : isReplayView && Boolean(activeReplayStep)
+              ? "demonstrating"
+              : tutorState?.completed
+                ? "completed"
+                : tutorState?.providerStatus === "fallback"
+                  ? "provider_unavailable"
+                  : "idle";
+
+  const focusIndex =
+    isReplayView && activeReplayStep
+      ? activeReplayStep.mid
+      : learnerDraft.mid;
 
   const leftStageStatus = isSubmitting
-    ? "EVALUATING REASONING"
+    ? "THINKING..."
     : dictation.isListening
       ? "LISTENING"
       : tts.speakingMsgId !== null && !tts.isPaused
         ? "SPEAKING"
-        : isReplayView
-          ? "WORKED SOLUTION REPLAY"
-          : tutorState?.completed
-            ? "SESSION COMPLETE"
-            : (tutorState?.hintsUsed ?? 0) > 0
-              ? `HINT ${tutorState?.hintsUsed}/${tutorState?.maxHints} ACTIVE`
-              : "SOCRATIC MODE";
+        : transcriptReady
+          ? "TRANSCRIPT READY"
+          : respondingPulse
+            ? "RESPONDING"
+            : isReplayView
+              ? "DEMONSTRATING REPLAY"
+              : tutorState?.completed
+                ? "SESSION COMPLETE"
+                : tutorState?.providerStatus === "fallback"
+                  ? "FALLBACK MODE"
+                  : (tutorState?.hintsUsed ?? 0) > 0
+                    ? `HINT ${tutorState?.hintsUsed}/${tutorState?.maxHints} ACTIVE`
+                    : "SOCRATIC MODE";
 
   const evidenceCount = tutorState?.demonstratedCheckpoints.length ?? 0;
   const intelligenceStatus = isSubmitting
@@ -785,6 +852,12 @@ export function MidwayWorkspace() {
   }, []);
 
   const commandActions: CommandPaletteAction[] = [
+    {
+      id: "toggle-copilot",
+      label: copilotOpen ? "Exit Copilot Mode" : "Enter Copilot Mode",
+      description: "Full-screen interactive mentor and holographic 3D array",
+      onSelect: () => setCopilotOpen((o) => !o),
+    },
     {
       id: "new-run",
       label: "Start New Run",
@@ -892,6 +965,15 @@ export function MidwayWorkspace() {
                   </span>
                   <button
                     type="button"
+                    onClick={() => setCopilotOpen(true)}
+                    aria-label="Enter Copilot Mode"
+                    className="inline-flex items-center gap-1 rounded border border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] px-2 py-1 text-[11px] font-medium text-[var(--mw-on-secondary-container)]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Copilot</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={cycleThemeQuick}
                     aria-label="Toggle light or dark theme"
                     className="rounded border border-[var(--mw-outline-variant)] p-1 text-[var(--mw-on-surface)]"
@@ -929,14 +1011,22 @@ export function MidwayWorkspace() {
                 data-webgl-region="threejs-particle-mentor"
                 className="relative order-1 h-28 w-24 shrink-0 overflow-hidden rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] lg:order-2 lg:aspect-[3/4] lg:h-auto lg:max-h-[460px] lg:w-full lg:rounded-none lg:border-0"
               >
-                <MentorPointCloud
-                  reducedMotion={effectiveReducedMotion}
-                  mentorState={mentorState}
-                  micLevel={dictation.micLevel}
-                  theme={resolvedTheme}
-                  graphicsQuality={preferences.graphicsQuality}
-                  onParticleCountChange={setActiveParticleCount}
-                />
+                {!copilotOpen ? (
+                  <MentorPointCloud
+                    reducedMotion={effectiveReducedMotion}
+                    mentorState={mentorState}
+                    micLevel={dictation.micLevel}
+                    speechBoundaryTick={tts.boundaryTick}
+                    focusIndex={focusIndex}
+                    theme={resolvedTheme}
+                    graphicsQuality={preferences.graphicsQuality}
+                    onParticleCountChange={setActiveParticleCount}
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-xs text-[var(--mw-on-surface-muted)]">
+                    Active in Copilot Mode
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1006,6 +1096,16 @@ export function MidwayWorkspace() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
+                  ref={copilotBtnRef}
+                  type="button"
+                  onClick={() => setCopilotOpen(true)}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded border border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] px-3 text-xs font-medium text-[var(--mw-on-secondary-container)] transition-colors hover:opacity-90"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Enter Copilot Mode</span>
+                </button>
+
+                <button
                   type="button"
                   onClick={() => setCommandPaletteOpen(true)}
                   aria-label="Open command palette"
@@ -1056,7 +1156,10 @@ export function MidwayWorkspace() {
                   tutorState.replayTrace.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setIsReplayView((v) => !v)}
+                      onClick={() => {
+                        tts.stop();
+                        setIsReplayView((v) => !v);
+                      }}
                       className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-4 py-2 text-[14px] font-medium text-[var(--mw-on-surface)] transition-colors hover:border-[var(--mw-primary)] hover:bg-[var(--mw-surface-high)]"
                     >
                       <Play className="h-4 w-4" aria-hidden="true" />
@@ -1219,13 +1322,26 @@ export function MidwayWorkspace() {
                 currentIndex={replayIndex}
                 isPlaying={isReplaying}
                 playbackSpeed={playbackSpeed}
+                narrationEnabled={replayNarration}
+                isNarrating={Boolean(
+                  tts.speakingMsgId?.startsWith("replay-step-") && !tts.isPaused
+                )}
+                onToggleNarration={() => {
+                  setReplayNarration((prev) => {
+                    if (prev) tts.stop();
+                    return !prev;
+                  });
+                }}
+                onStopNarration={tts.stop}
                 onChangeSpeed={setPlaybackSpeed}
                 onPrev={() => {
                   setIsReplaying(false);
+                  tts.stop();
                   setReplayIndex((i) => Math.max(0, i - 1));
                 }}
                 onNext={() => {
                   setIsReplaying(false);
+                  tts.stop();
                   setReplayIndex((i) =>
                     Math.min(
                       (tutorState.replayTrace?.length ?? 1) - 1,
@@ -1235,6 +1351,7 @@ export function MidwayWorkspace() {
                 }}
                 onSelectStep={(idx) => {
                   setIsReplaying(false);
+                  tts.stop();
                   setReplayIndex(idx);
                 }}
                 onTogglePlay={() => {
@@ -1250,6 +1367,7 @@ export function MidwayWorkspace() {
                 }}
                 onResetReplay={() => {
                   setIsReplaying(false);
+                  tts.stop();
                   setReplayIndex(0);
                 }}
               />
@@ -1260,6 +1378,8 @@ export function MidwayWorkspace() {
                   tutorState={tutorState}
                   onActionNotice={setStatusNotice}
                 />
+
+                <MisconceptionJourney tutorState={tutorState} />
 
                 <div className="grid grid-cols-2 gap-2 lg:hidden">
                   {tutorState.replayTrace &&
@@ -1880,10 +2000,44 @@ export function MidwayWorkspace() {
                 aria-label="Reasoning Intelligence Checkpoints"
                 className="flex flex-col gap-2.5 border-t border-[var(--mw-outline-variant)] pt-3.5"
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--mw-on-surface-variant)]">
-                    Reasoning Intelligence
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--mw-on-surface-variant)]">
+                      Reasoning Intelligence
+                    </h3>
+                    <div
+                      className="inline-flex rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-0.5 text-[10px]"
+                      role="tablist"
+                      aria-label="Reasoning view mode"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={intelligenceView === "checkpoints"}
+                        onClick={() => setIntelligenceView("checkpoints")}
+                        className={`cursor-pointer rounded px-2 py-0.5 font-medium ${
+                          intelligenceView === "checkpoints"
+                            ? "bg-[var(--mw-surface-high)] text-[var(--mw-on-surface)]"
+                            : "text-[var(--mw-on-surface-muted)]"
+                        }`}
+                      >
+                        Checkpoints
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={intelligenceView === "universe"}
+                        onClick={() => setIntelligenceView("universe")}
+                        className={`cursor-pointer rounded px-2 py-0.5 font-medium ${
+                          intelligenceView === "universe"
+                            ? "bg-[var(--mw-surface-high)] text-[var(--mw-on-surface)]"
+                            : "text-[var(--mw-on-surface-muted)]"
+                        }`}
+                      >
+                        Universe
+                      </button>
+                    </div>
+                  </div>
                   <span
                     className={`font-mono-num text-xs font-medium tracking-[0.3px] ${
                       evidenceCount === 5
@@ -1897,32 +2051,36 @@ export function MidwayWorkspace() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {CHECKPOINT_DISPLAY.map((cp, idx) => {
-                    const status = getCheckpointDisplayStatus(cp.id, tutorState);
-                    const tileStyle =
-                      status.tone === "demonstrated"
-                        ? "border-[var(--mw-primary)] bg-[var(--mw-primary-container)] text-[var(--mw-on-primary-container)]"
-                        : status.tone === "contradicted"
-                          ? "border-[var(--mw-outline)] bg-[var(--mw-error-bg)] text-[var(--mw-error-fg)]"
-                          : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]";
-                    return (
-                      <div
-                        key={cp.id}
-                        className={`flex flex-col gap-0.5 rounded border px-2.5 py-2 ${
-                          idx === 4 ? "col-span-2 sm:col-span-1" : ""
-                        } ${tileStyle}`}
-                      >
-                        <span className="text-[12px] leading-[16px]">
-                          {cp.label}
-                        </span>
-                        <span className="font-mono-num text-[11px] font-medium">
-                          {status.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                {intelligenceView === "universe" ? (
+                  <ReasoningUniverse tutorState={tutorState} />
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {CHECKPOINT_DISPLAY.map((cp, idx) => {
+                      const status = getCheckpointDisplayStatus(cp.id, tutorState);
+                      const tileStyle =
+                        status.tone === "demonstrated"
+                          ? "border-[var(--mw-primary)] bg-[var(--mw-primary-container)] text-[var(--mw-on-primary-container)]"
+                          : status.tone === "contradicted"
+                            ? "border-[var(--mw-outline)] bg-[var(--mw-error-bg)] text-[var(--mw-error-fg)]"
+                            : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]";
+                      return (
+                        <div
+                          key={cp.id}
+                          className={`flex flex-col gap-0.5 rounded border px-2.5 py-2 ${
+                            idx === 4 ? "col-span-2 sm:col-span-1" : ""
+                          } ${tileStyle}`}
+                        >
+                          <span className="text-[12px] leading-[16px]">
+                            {cp.label}
+                          </span>
+                          <span className="font-mono-num text-[11px] font-medium">
+                            {status.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {!tutorState?.completed && (
                   <div className="flex flex-col gap-1.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-3.5 py-2">
@@ -1988,6 +2146,100 @@ export function MidwayWorkspace() {
           open={commandPaletteOpen}
           actions={commandActions}
           onClose={() => setCommandPaletteOpen(false)}
+        />
+
+        <CopilotOverlay
+          open={copilotOpen}
+          onClose={() => {
+            tts.stop();
+            dictation.cancelListening();
+            setCopilotOpen(false);
+          }}
+          restoreFocusRef={copilotBtnRef}
+          tutorState={tutorState}
+          preferences={preferences}
+          resolvedTheme={resolvedTheme}
+          effectiveReducedMotion={effectiveReducedMotion}
+          mentorState={mentorState}
+          mentorStatusLabel={leftStageStatus}
+          micLevel={dictation.micLevel}
+          speechBoundaryTick={tts.boundaryTick}
+          focusIndex={focusIndex}
+          activeReplayStep={activeReplayStep}
+          canShowFoundSummary={canShowFoundSummary}
+          isReplayView={isReplayView}
+          replayIndex={replayIndex}
+          isReplaying={isReplaying}
+          playbackSpeed={playbackSpeed}
+          narrationEnabled={replayNarration}
+          isNarrating={Boolean(
+            tts.speakingMsgId?.startsWith("replay-step-") && !tts.isPaused
+          )}
+          inputValue={inputValue}
+          isStarting={isStarting}
+          isSubmitting={isSubmitting}
+          learnerDraft={learnerDraft}
+          onChangeDraft={setLearnerDraft}
+          onChangeInput={setInputValue}
+          onSubmit={() => void handleSubmit()}
+          onRevealSolution={() => void handleRevealSolution()}
+          onStartNewRun={() => void startNewRun()}
+          onToggleReplayView={() => {
+            tts.stop();
+            setIsReplayView((v) => !v);
+          }}
+          onToggleAutoSpeak={() =>
+            updatePreferences({
+              ...preferences,
+              autoSpeakReplies: !preferences.autoSpeakReplies,
+            })
+          }
+          onToggleDictation={handleToggleDictation}
+          onCancelDictation={dictation.cancelListening}
+          onUndoDictation={dictation.undoLastInsertion}
+          dictationIsListening={dictation.isListening}
+          dictationInterim={dictation.interimPreview}
+          dictationElapsed={dictation.elapsedSeconds}
+          dictationCanUndo={dictation.canUndo}
+          onChangeSpeed={setPlaybackSpeed}
+          onPrevReplay={() => {
+            setIsReplaying(false);
+            tts.stop();
+            setReplayIndex((i) => Math.max(0, i - 1));
+          }}
+          onNextReplay={() => {
+            setIsReplaying(false);
+            tts.stop();
+            setReplayIndex((i) =>
+              Math.min((tutorState?.replayTrace?.length ?? 1) - 1, i + 1)
+            );
+          }}
+          onSelectReplayStep={(idx) => {
+            setIsReplaying(false);
+            tts.stop();
+            setReplayIndex(idx);
+          }}
+          onToggleReplayPlay={() => {
+            if (replayIndex >= (tutorState?.replayTrace?.length ?? 1) - 1) {
+              setReplayIndex(0);
+              setIsReplaying(true);
+            } else {
+              setIsReplaying((p) => !p);
+            }
+          }}
+          onResetReplay={() => {
+            setIsReplaying(false);
+            tts.stop();
+            setReplayIndex(0);
+          }}
+          onToggleNarration={() => {
+            setReplayNarration((prev) => {
+              if (prev) tts.stop();
+              return !prev;
+            });
+          }}
+          onStopNarration={tts.stop}
+          onActionNotice={setStatusNotice}
         />
 
         <ExpandedArrayDialog

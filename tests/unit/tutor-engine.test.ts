@@ -974,4 +974,16 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
     expect(md).not.toContain("Iteration 1: Iteration 1:");
     expect(md).toContain("Tutor-Revealed, Not Learner-Demonstrated");
   });
+
+  it("31.Synapse: autoSpeakReplies preference parses safely and defaults false", () => {
+    expect(DEFAULT_PREFERENCES.autoSpeakReplies).toBe(false);
+    const enabled = parsePreferencesSnapshot(
+      JSON.stringify({ autoSpeakReplies: true })
+    );
+    expect(enabled.autoSpeakReplies).toBe(true);
+    const invalid = parsePreferencesSnapshot(
+      JSON.stringify({ autoSpeakReplies: "always" })
+    );
+    expect(invalid.autoSpeakReplies).toBe(false);
+  });
 });

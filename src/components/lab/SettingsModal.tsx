@@ -218,6 +218,30 @@ export function SettingsModal({
             </button>
           </div>
 
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--mw-on-surface)]">
+              Auto-speak mentor replies (Voice Copilot)
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={preferences.autoSpeakReplies}
+              onClick={() =>
+                onUpdate({
+                  ...preferences,
+                  autoSpeakReplies: !preferences.autoSpeakReplies,
+                })
+              }
+              className={`cursor-pointer rounded border px-3 py-1 font-medium transition-colors ${
+                preferences.autoSpeakReplies
+                  ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                  : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)]"
+              }`}
+            >
+              {preferences.autoSpeakReplies ? "On" : "Off"}
+            </button>
+          </div>
+
           {/* Speech Rate */}
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--mw-on-surface)]">Read-Aloud speed</span>

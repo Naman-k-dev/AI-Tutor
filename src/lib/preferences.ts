@@ -16,6 +16,7 @@ export interface MidwayPreferences {
   graphicsQuality: GraphicsQualityPreference;
   reducedMotionOverride: "system" | "reduce";
   voiceReadAloudEnabled: boolean;
+  autoSpeakReplies: boolean;
   voiceURI: string;
   speechRate: SpeechRatePreference;
 }
@@ -26,6 +27,7 @@ export const DEFAULT_PREFERENCES: MidwayPreferences = {
   graphicsQuality: "auto",
   reducedMotionOverride: "system",
   voiceReadAloudEnabled: true,
+  autoSpeakReplies: false,
   voiceURI: "",
   speechRate: 1,
 };
@@ -71,6 +73,10 @@ export function parsePreferencesSnapshot(raw: string | null): MidwayPreferences 
         typeof parsed.voiceReadAloudEnabled === "boolean"
           ? parsed.voiceReadAloudEnabled
           : DEFAULT_PREFERENCES.voiceReadAloudEnabled,
+      autoSpeakReplies:
+        typeof parsed.autoSpeakReplies === "boolean"
+          ? parsed.autoSpeakReplies
+          : DEFAULT_PREFERENCES.autoSpeakReplies,
       voiceURI:
         typeof parsed.voiceURI === "string"
           ? parsed.voiceURI

@@ -142,7 +142,7 @@ export function evaluateWithDeterministicFallback(
   const misconceptions: MisconceptionCategory[] = [];
 
   if (
-    /\blinear\b|\bone by one\b|\bcheck\s+3\s*,?\s*then\s*8\b|\bfrom\s+(?:left\s+to\s+right|index\s+0\s+to\s+5)\b/i.test(
+    /\blinear\b|\bsequential(?:ly)?\b|\bone by one\b|\bcheck\s+3\s*,?\s*then\s*8\b|\bfrom\s+(?:left\s+to\s+right|index\s+0\s+to\s+5)\b/i.test(
       text
     )
   ) {

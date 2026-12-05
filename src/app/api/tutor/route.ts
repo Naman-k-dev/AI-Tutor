@@ -24,7 +24,11 @@ export async function POST(req: NextRequest) {
   const clientIp =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
 
-  if (!checkRateLimit(clientIp)) {
+  const maxRequestsPerMin =
+    clientIp === "local" || clientIp === "127.0.0.1" || clientIp === "::1"
+      ? 160
+      : 60;
+  if (!checkRateLimit(clientIp, maxRequestsPerMin)) {
     return NextResponse.json(
       { error: "Too many requests. Please wait a moment before trying again." },
       { status: 429 }

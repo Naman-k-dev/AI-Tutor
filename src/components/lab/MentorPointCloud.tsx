@@ -10,9 +10,11 @@ import { generateSculptedMaleBustPoints } from "@/lib/three/male-bust-sampler";
 export type MentorInteractionState =
   | "idle"
   | "listening"
-  | "processing"
+  | "transcript_ready"
+  | "thinking"
   | "speaking"
   | "responding"
+  | "demonstrating"
   | "completed"
   | "provider_unavailable";
 
@@ -20,6 +22,8 @@ interface MentorPointCloudProps {
   reducedMotion: boolean;
   mentorState: MentorInteractionState;
   micLevel: number | null;
+  speechBoundaryTick?: number;
+  focusIndex?: number | null;
   theme: "light" | "dark";
   graphicsQuality: GraphicsQualityPreference;
   onParticleCountChange?: (count: number) => void;
@@ -104,10 +108,13 @@ const VERTEX_SHADER = `
   uniform vec2 uTorsoRot;    // (yaw, pitch) in radians for collar/shoulders (~20% follow)
   uniform vec3 uLightPos;    // 3D cursor-projected virtual light in local space
   uniform float uLightStrength;
-  uniform float uProcessing;
+  uniform float uThinking;
   uniform float uListening;
+  uniform float uTranscriptReady;
   uniform float uSpeaking;
+  uniform float uSpeechPulse;
   uniform float uResponding;
+  uniform float uDemonstrating;
   uniform float uCompleted;
   uniform float uMicLevel;
   uniform float uPixelRatio;
@@ -159,11 +166,13 @@ const VERTEX_SHADER = `
     vec3 pos = rotateYX(basePos - pivot, yaw, pitch) + pivot;
     vec3 articulatedNormal = normalize(rotateYX(aNormal, yaw, pitch));
 
-    // Gentle resting breath + audio/speaking modulation (kept static under reduced motion)
-    float breathAmp = (0.0055 + uListening * (0.003 + uMicLevel * 0.011)) * (1.0 - uReducedMotion);
+    // Gentle resting breath + speaking cadence + audio/listening pulse (static under reduced motion)
+    float activeMotion = 1.0 - uReducedMotion;
+    float breathAmp = (0.0055 + uListening * (0.003 + uMicLevel * 0.011)) * activeMotion;
     float breath = sin(uTime * (1.05 + uSpeaking * 1.45) + pos.y * 1.4) * breathAmp * ease;
     pos.y += breath;
-    pos.z += uSpeaking * (1.0 - uReducedMotion) * (1.0 - isTorso) * sin(uTime * 5.2 + pos.y * 2.0) * 0.004;
+    pos.z += uSpeaking * activeMotion * (1.0 - isTorso) * sin(uTime * 5.2 + pos.y * 2.0) * (0.004 + uSpeechPulse * 0.004);
+    pos.y += uDemonstrating * activeMotion * isTorso * sin(uTime * 2.2 + pos.x * 3.0) * 0.004;
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
@@ -171,8 +180,8 @@ const VERTEX_SHADER = `
     vec3 viewNormal = normalize(normalMatrix * articulatedNormal);
     vec3 viewDir = normalize(-mvPosition.xyz);
 
-    // Ambient key direction + controlled orbit during AI evaluation
-    float lightOrbit = uProcessing * (1.0 - uReducedMotion) * sin(uTime * 2.1) * 0.72;
+    // Ambient key direction + controlled orbit during AI thinking & subtle demonstration focus
+    float lightOrbit = (uThinking * sin(uTime * 2.1) * 0.72 + uDemonstrating * 0.25 * sin(uTime * 1.4)) * activeMotion;
     vec3 keyDir = normalize(vec3(-0.35 + uHeadRot.x * 0.4 + lightOrbit, 0.55 - uHeadRot.y * 0.3, 0.78));
     float keyDiffuse = max(0.0, dot(viewNormal, keyDir));
 
@@ -199,9 +208,11 @@ const VERTEX_SHADER = `
     float isVisor = step(2.5, aPart);
     float stateVisorPulse =
       isVisor * (
-        uProcessing * (0.16 + 0.16 * sin(uTime * 3.6)) +
+        uThinking * (0.16 + 0.16 * sin(uTime * 3.6)) +
         uListening * (0.14 + uMicLevel * 0.34) +
-        uSpeaking * (0.14 + 0.14 * sin(uTime * 6.0)) +
+        uTranscriptReady * 0.12 +
+        uSpeaking * (0.14 + uSpeechPulse * 0.22 + 0.10 * sin(uTime * 6.0)) +
+        uDemonstrating * (0.14 + 0.12 * sin(uTime * 2.5)) +
         uResponding * 0.24 +
         uCompleted * 0.14
       );
@@ -330,6 +341,8 @@ function MentorBustScene({
   reducedMotion,
   mentorState,
   micLevel,
+  speechBoundaryTick,
+  focusIndex,
   isPaused,
   isLight,
   pointerRef,
@@ -340,6 +353,8 @@ function MentorBustScene({
   reducedMotion: boolean;
   mentorState: MentorInteractionState;
   micLevel: number | null;
+  speechBoundaryTick: number;
+  focusIndex: number | null;
   isPaused: boolean;
   isLight: boolean;
   pointerRef: React.RefObject<PointerTrackingState>;
@@ -354,6 +369,8 @@ function MentorBustScene({
   const reportedDoneRef = useRef(reducedMotion);
   const smoothPtrRef = useRef({ x: 0, y: 0 });
   const lightStrengthRef = useRef(0.35);
+  const speechPulseRef = useRef(0);
+  const lastBoundaryTickRef = useRef(speechBoundaryTick);
 
   // Reusable math objects (zero allocations per frame)
   const raycasterRef = useRef(new THREE.Raycaster());
@@ -378,10 +395,13 @@ function MentorBustScene({
       uTorsoRot: { value: new THREE.Vector2(0, 0) },
       uLightPos: { value: new THREE.Vector3(0, 0.15, 0.68) },
       uLightStrength: { value: 0.4 },
-      uProcessing: { value: 0 },
+      uThinking: { value: 0 },
       uListening: { value: 0 },
+      uTranscriptReady: { value: 0 },
       uSpeaking: { value: 0 },
+      uSpeechPulse: { value: 0 },
       uResponding: { value: 0 },
+      uDemonstrating: { value: 0 },
       uCompleted: { value: 0 },
       uMicLevel: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) },
@@ -416,12 +436,26 @@ function MentorBustScene({
       const cur = u[name]!.value as number;
       u[name]!.value = cur + (target - cur) * stateRate;
     };
-    lerpUniform("uProcessing", mentorState === "processing" ? 1.0 : 0.0);
+    lerpUniform("uThinking", mentorState === "thinking" ? 1.0 : 0.0);
     lerpUniform("uListening", mentorState === "listening" ? 1.0 : 0.0);
+    lerpUniform(
+      "uTranscriptReady",
+      mentorState === "transcript_ready" ? 1.0 : 0.0
+    );
     lerpUniform("uSpeaking", mentorState === "speaking" ? 1.0 : 0.0);
     lerpUniform("uResponding", mentorState === "responding" ? 1.0 : 0.0);
+    lerpUniform("uDemonstrating", mentorState === "demonstrating" ? 1.0 : 0.0);
     lerpUniform("uCompleted", mentorState === "completed" ? 1.0 : 0.0);
     lerpUniform("uMicLevel", micLevel ?? 0.25);
+
+    // Speech boundary pulse decay driven by actual SpeechSynthesis events
+    if (speechBoundaryTick !== lastBoundaryTickRef.current) {
+      lastBoundaryTickRef.current = speechBoundaryTick;
+      speechPulseRef.current = 1.0;
+    } else {
+      speechPulseRef.current *= Math.exp(-8.5 * clampedDelta);
+    }
+    u.uSpeechPulse!.value = reducedMotion ? 0 : speechPulseRef.current;
 
     if (reducedMotion) {
       assembleRef.current = 1;
@@ -474,15 +508,30 @@ function MentorBustScene({
       ? 0
       : Math.cos(state.clock.elapsedTime * 0.35) * 0.012;
 
-    // Gentle upward attentive focus while processing
+    // Posture biases driven strictly by real application states & array focus
+    const demoFocusYaw =
+      !reducedMotion && mentorState === "demonstrating" && focusIndex !== null
+        ? ((focusIndex - 4) / 4) * 0.28
+        : 0;
+    const stateYawBias =
+      !reducedMotion && mentorState === "speaking"
+        ? Math.sin(state.clock.elapsedTime * 2.0) * 0.045
+        : demoFocusYaw;
     const statePitchBias =
-      !reducedMotion && mentorState === "processing"
-        ? -0.05
+      !reducedMotion && mentorState === "thinking"
+        ? -0.06
         : !reducedMotion && mentorState === "speaking"
-          ? Math.sin(state.clock.elapsedTime * 2.8) * 0.025
-          : 0;
+          ? 0.035 * Math.sin(state.clock.elapsedTime * 5.2) +
+            speechPulseRef.current * 0.045
+          : !reducedMotion && mentorState === "demonstrating"
+            ? 0.075
+            : !reducedMotion && mentorState === "listening"
+              ? 0.03
+              : 0;
 
-    const headYaw = reducedMotion ? 0 : sx * MAX_HEAD_YAW_RAD + idleYaw;
+    const headYaw = reducedMotion
+      ? 0
+      : sx * MAX_HEAD_YAW_RAD + idleYaw + stateYawBias;
     const headPitch = reducedMotion
       ? 0
       : -sy * MAX_HEAD_PITCH_RAD + idlePitch + statePitchBias;
@@ -667,7 +716,9 @@ function MentorFallbackSvg({
                   : "var(--mw-on-surface-variant)";
           const opacity =
             d.kind === "visor"
-              ? mentorState === "processing" || mentorState === "speaking"
+              ? mentorState === "thinking" ||
+                mentorState === "speaking" ||
+                mentorState === "demonstrating"
                 ? 0.95
                 : 0.82
               : d.kind === "collar"
@@ -711,6 +762,8 @@ export function MentorPointCloud({
   reducedMotion,
   mentorState,
   micLevel,
+  speechBoundaryTick = 0,
+  focusIndex = null,
   theme,
   graphicsQuality,
   onParticleCountChange,
@@ -951,6 +1004,8 @@ export function MentorPointCloud({
             reducedMotion={reducedMotion}
             mentorState={mentorState}
             micLevel={micLevel}
+            speechBoundaryTick={speechBoundaryTick}
+            focusIndex={focusIndex}
             isPaused={isPaused}
             isLight={isLight}
             pointerRef={pointerRef}
@@ -999,8 +1054,9 @@ export function MentorPointCloud({
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 mentorState === "listening" ||
-                mentorState === "processing" ||
-                mentorState === "speaking"
+                mentorState === "thinking" ||
+                mentorState === "speaking" ||
+                mentorState === "demonstrating"
                   ? "animate-pulse bg-[var(--mw-secondary)]"
                   : mentorState === "completed"
                     ? "bg-[var(--mw-success)]"

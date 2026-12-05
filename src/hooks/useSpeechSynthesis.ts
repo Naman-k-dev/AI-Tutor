@@ -18,6 +18,7 @@ export function useSpeechSynthesis(options: {
 }) {
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [boundaryTick, setBoundaryTick] = useState(0);
   const [wordRange, setWordRange] = useState<{
     start: number;
     end: number;
@@ -113,8 +114,19 @@ export function useSpeechSynthesis(options: {
         utter.voice = langVoice;
       }
 
+      utter.onstart = () => {
+        setIsPaused(false);
+        setBoundaryTick((t) => t + 1);
+      };
+      utter.onpause = () => {
+        setIsPaused(true);
+      };
+      utter.onresume = () => {
+        setIsPaused(false);
+      };
       utter.onboundary = (ev) => {
-        if (ev.name === "word" && typeof ev.charIndex === "number") {
+        if (typeof ev.charIndex === "number") {
+          setBoundaryTick((t) => t + 1);
           const len =
             typeof ev.charLength === "number" && ev.charLength > 0
               ? ev.charLength
@@ -155,6 +167,7 @@ export function useSpeechSynthesis(options: {
   return {
     speakingMsgId,
     isPaused,
+    boundaryTick,
     wordRange,
     voices,
     unsupportedNotice,

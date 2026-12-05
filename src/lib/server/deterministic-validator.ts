@@ -234,7 +234,7 @@ export function analyzeExplicitLearnerClaims(
     invalidated.add("boundary_updates");
   }
   if (
-    /\blinear\b|\bone\s+by\s+one\b|\bcheck\s+3\s*,?\s*then\s*8\b|\bfrom\s+(?:left\s+to\s+right|index\s+0\s+to\s+5)\b/i.test(
+    /\blinear\b|\bsequential(?:ly)?\b|\bone\s+by\s+one\b|\bcheck\s+3\s*,?\s*then\s*8\b|\bfrom\s+(?:left\s+to\s+right|index\s+0\s+to\s+5)\b/i.test(
       text
     )
   ) {

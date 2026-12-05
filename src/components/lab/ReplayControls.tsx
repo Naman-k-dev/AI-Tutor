@@ -1,7 +1,16 @@
 "use client";
 
 import React from "react";
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import type { ReplayStep } from "@/lib/tutor-schemas";
 
 interface ReplayControlsProps {
@@ -9,6 +18,10 @@ interface ReplayControlsProps {
   currentIndex: number;
   isPlaying: boolean;
   playbackSpeed: 0.5 | 1 | 2;
+  narrationEnabled?: boolean;
+  isNarrating?: boolean;
+  onToggleNarration?: () => void;
+  onStopNarration?: () => void;
   onChangeSpeed: (speed: 0.5 | 1 | 2) => void;
   onPrev: () => void;
   onNext: () => void;
@@ -22,6 +35,10 @@ export function ReplayControls({
   currentIndex,
   isPlaying,
   playbackSpeed,
+  narrationEnabled = false,
+  isNarrating = false,
+  onToggleNarration,
+  onStopNarration,
   onChangeSpeed,
   onPrev,
   onNext,
@@ -123,6 +140,44 @@ export function ReplayControls({
                 </button>
               ))}
             </div>
+
+            {onToggleNarration && (
+              <div className="flex items-center gap-1 border-l border-[var(--mw-outline-variant)] pl-2">
+                <button
+                  type="button"
+                  onClick={onToggleNarration}
+                  aria-pressed={narrationEnabled}
+                  aria-label={
+                    narrationEnabled
+                      ? "Disable replay narration"
+                      : "Enable replay narration"
+                  }
+                  className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors ${
+                    narrationEnabled
+                      ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] text-[var(--mw-on-secondary-container)]"
+                      : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                  }`}
+                >
+                  {narrationEnabled ? (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  )}
+                  <span>{narrationEnabled ? "Narrate On" : "Narrate Off"}</span>
+                </button>
+                {isNarrating && onStopNarration && (
+                  <button
+                    type="button"
+                    onClick={onStopNarration}
+                    aria-label="Stop replay narration"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-2 text-[11px] text-[var(--mw-on-surface)] hover:bg-[var(--mw-surface-high)]"
+                  >
+                    <Square className="h-3 w-3" />
+                    Stop
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">

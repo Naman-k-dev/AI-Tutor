@@ -513,4 +513,136 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     expect(scrollY).toBeGreaterThan(0);
     await mobCtx.close();
   });
+
+  test("18.Synapse: Enter & Exit Copilot Mode preserves session turns, drafts, and holographic 3D controls", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill("I start at low = 0 and high = 8, low = 4");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+
+    // Enter Copilot Mode -> existing turn & transcript preserved
+    await page.getByRole("button", { name: "Enter Copilot Mode" }).first().click();
+    const copilot = page.getByRole("dialog", { name: "Immersive Copilot Mode" });
+    await expect(copilot).toBeVisible();
+    await expect(copilot.getByText("TURN 1/3")).toBeVisible();
+    await expect(copilot.getByText("HINTS 1/2")).toBeVisible();
+    await expect(
+      copilot.getByText("I start at low = 0 and high = 8, low = 4")
+    ).toBeVisible();
+
+    // Holographic 3D Array keyboard selection & draft marker without consuming turns
+    await copilot.getByRole("button", { name: "Select 3D index 4, value 23" }).click();
+    await copilot.getByRole("button", { name: "Mark Draft M" }).click();
+    await copilot.getByRole("button", { name: "Transfer to Composer" }).click();
+    await expect(
+      copilot.getByLabel("Copilot Binary Search explanation")
+    ).toHaveValue(/mid=4 \(val 23\)/);
+    await expect(copilot.getByText("TURN 1/3")).toBeVisible();
+
+    // Exit Copilot Mode via Escape -> workspace stays at TURN 1/3 with transferred composer text
+    await page.keyboard.press("Escape");
+    await expect(copilot).not.toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+    await expect(
+      page.getByLabel("Your Binary Search explanation")
+    ).toHaveValue(/mid=4 \(val 23\)/);
+  });
+
+  test("19.Synapse: Reasoning Universe graph & Misconception Journey reflect authoritative evidence", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    // Active tutoring -> Reasoning Universe shows learner-evidence graph without uncounted hints
+    await page.getByRole("tab", { name: "Universe" }).click();
+    await expect(
+      page.getByRole("region", { name: "Reasoning Universe Learner-Evidence Graph" })
+    ).toBeVisible();
+
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill("I check 3, 8, 12 sequentially.");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill(CORRECT_FULL_TRACE);
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("understanding-label")).toHaveText("Developing");
+
+    // Misconception Journey renders Turn 1 -> Turn 2 + Corrected badge cleanly
+    const journey = page.getByRole("region", {
+      name: "Misconception Journey Timeline",
+    });
+    await expect(journey).toBeVisible();
+    await expect(journey.getByText("Turn 1")).toBeVisible();
+    await expect(journey.getByText("Turn 2")).toBeVisible();
+    await expect(
+      journey.getByText(/Corrected by Learner: Linear search confusion/i)
+    ).toBeVisible();
+  });
+
+  test("20.Synapse: Narrated Replay cancels stale speech immediately on step switch & Start New Run", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const log: string[] = [];
+      (window as unknown as Record<string, unknown>).__ttsLog = log;
+      class MockUtterance {
+        text: string;
+        lang = "";
+        rate = 1;
+        voice: unknown = null;
+        onstart: (() => void) | null = null;
+        onpause: (() => void) | null = null;
+        onresume: (() => void) | null = null;
+        onboundary: ((ev: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(t: string) {
+          this.text = t;
+        }
+      }
+      (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
+        MockUtterance;
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => [],
+          speak: (u: { text: string }) => log.push(`speak:${u.text.slice(0, 14)}`),
+          cancel: () => log.push("cancel"),
+          pause: () => log.push("pause"),
+          resume: () => log.push("resume"),
+        },
+        configurable: true,
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill(CORRECT_FULL_TRACE);
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await page.getByRole("button", { name: "Replay Solution" }).click();
+
+    await page.getByRole("button", { name: "Enable replay narration" }).click();
+    await page.getByRole("button", { name: "Next replay step" }).click();
+    await page.getByRole("button", { name: "Start New Run" }).first().click();
+
+    const ttsLog = await page.evaluate(
+      () => (window as unknown as Record<string, string[]>).__ttsLog ?? []
+    );
+    expect(ttsLog).toContain("speak:Step 1. Iterat");
+    expect(ttsLog).toContain("speak:Step 2. Iterat");
+    expect(ttsLog.filter((x) => x === "cancel").length).toBeGreaterThanOrEqual(
+      2
+    );
+  });
 });
