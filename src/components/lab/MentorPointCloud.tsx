@@ -3,12 +3,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import type { GraphicsQualityPreference } from "@/lib/preferences";
 import { generateSculptedMaleBustPoints } from "@/lib/three/male-bust-sampler";
 
 interface MentorPointCloudProps {
   reducedMotion: boolean;
   isEvaluating: boolean;
   isCompleted: boolean;
+  theme: "light" | "dark";
+  graphicsQuality: GraphicsQualityPreference;
   onParticleCountChange?: (count: number) => void;
 }
 
@@ -44,7 +47,14 @@ function isWebGLAvailable(): boolean {
   }
 }
 
-function getAdaptiveParticleCount(): number {
+export function resolveParticleCount(
+  quality: GraphicsQualityPreference
+): number {
+  if (quality === "2d") return 0;
+  if (quality === "high") return 66000;
+  if (quality === "balanced") return 36000;
+  if (quality === "low") return 14000;
+
   if (typeof window === "undefined") return 28000;
   const isSmallViewport = window.innerWidth < 1024;
   const lowCores =
@@ -68,65 +78,59 @@ const VERTEX_SHADER = `
   uniform vec2 uPointer;
   uniform float uEvaluating;
   uniform float uPixelRatio;
+  uniform float uIsLight;
 
   varying vec3 vColor;
   varying float vAlpha;
   varying float vShade;
+  varying float vIsVisor;
+  varying float vIsLight;
 
   void main() {
-    // Staggered smooth cubic ease for ring-to-character assembly
     float delay = aRandom * 0.28;
     float localT = clamp((uAssemble - delay) / (1.0 - delay), 0.0, 1.0);
     float ease = 1.0 - pow(1.0 - localT, 3.0);
 
     vec3 pos = mix(aRingPos, position, ease);
 
-    // Very gentle breathing motion once assembled
     float breath = sin(uTime * 1.05 + pos.y * 1.4) * 0.0055 * ease;
     pos.y += breath;
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    // World-space normal lighting & rim shading
     vec3 viewNormal = normalize(normalMatrix * aNormal);
     vec3 viewDir = normalize(-mvPosition.xyz);
 
-    // Key directional light from upper-left-front
     vec3 keyDir = normalize(vec3(-0.45 + uPointer.x * 0.55, 0.55 + uPointer.y * 0.35, 0.8));
     float diffuse = max(0.0, dot(viewNormal, keyDir));
 
-    // Rim lighting on silhouette edges
     float facing = max(0.0, dot(viewNormal, viewDir));
     float rim = pow(1.0 - facing, 2.5) * 0.52;
 
-    // Cursor-driven local light attenuation
     vec2 screenPos = pos.xy * 0.8;
     float ptrDist = length(screenPos - uPointer * vec2(0.85, 0.7));
     float cursorGlow = exp(-ptrDist * 1.65) * 0.36;
 
-    // One-time controlled diagonal light sweep after assembly
     float sweepCoord = pos.x * 0.55 + pos.y * 0.85;
     float sweepBand = smoothstep(0.28, 0.0, abs(sweepCoord - uSweep))
       * step(-1.7, uSweep) * step(uSweep, 1.7);
 
-    // Subtle periodic visor lens glint (aPart == 4.0)
     float isVisorLens = step(3.5, aPart);
     float glintCycle = mod(uTime * 0.45, 5.0);
     float visorSweep = smoothstep(0.14, 0.0, abs((pos.x + 0.45) - glintCycle * 0.35)) * isVisorLens * 0.55;
 
-    // Evaluating pulse & subtle crispness on visor frame/lens
     float isVisor = step(2.5, aPart);
     float evalPulse = isVisor * uEvaluating * (0.15 + 0.15 * sin(uTime * 3.5));
 
-    // Clearly attenuate back-facing points to preserve sculptural depth
     float frontVisibility = smoothstep(-0.25, 0.35, facing);
 
     vColor = aColor;
+    vIsVisor = isVisor;
+    vIsLight = uIsLight;
     vShade = clamp(0.24 + diffuse * 0.68 + rim + cursorGlow + sweepBand * 0.55 + visorSweep + evalPulse + isVisor * 0.14, 0.15, 1.18);
     vAlpha = mix(0.35, 0.88, ease) * mix(0.22, 1.0, frontVisibility);
 
-    // Depth-aware point sizing (smaller, crisp points at 66k density)
     float baseScale = mix(5.8, 5.1, step(0.5, uPixelRatio - 1.2));
     float sizeBoost = 1.0 + sweepBand * 0.22 + visorSweep * 0.25;
     gl_PointSize = (aSize * sizeBoost * baseScale * uPixelRatio) / max(1.0, -mvPosition.z);
@@ -137,22 +141,32 @@ const FRAGMENT_SHADER = `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vShade;
+  varying float vIsVisor;
+  varying float vIsLight;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
     float dist2 = dot(uv, uv);
     if (dist2 > 0.25) discard;
 
-    // Soft Gaussian sprite falloff without harsh edges or blowout
     float gauss = exp(-dist2 * 14.0);
-    vec3 creamHighlight = vec3(0.94, 0.90, 0.78);
-    vec3 litColor = vColor * vShade;
-    litColor = mix(litColor, creamHighlight, clamp((vShade - 0.85) * 0.65, 0.0, 0.55));
 
+    // Dark theme: sage/cream illumination; Light theme: olive/graphite/forest-teal ink shading
+    vec3 darkLit = vColor * vShade;
+    vec3 creamHighlight = vec3(0.94, 0.90, 0.78);
+    darkLit = mix(darkLit, creamHighlight, clamp((vShade - 0.85) * 0.65, 0.0, 0.55));
+
+    vec3 graphiteBase = vec3(0.15, 0.20, 0.15);
+    vec3 oliveHighlight = vec3(0.32, 0.42, 0.31);
+    vec3 tealVisor = vec3(0.21, 0.38, 0.36);
+    vec3 lightBody = mix(graphiteBase, oliveHighlight, clamp(vShade * 0.8, 0.0, 1.0));
+    vec3 lightLit = mix(lightBody, tealVisor, vIsVisor * 0.85);
+
+    vec3 finalColor = mix(darkLit, lightLit, vIsLight);
     float alpha = gauss * vAlpha;
     if (alpha < 0.025) discard;
 
-    gl_FragColor = vec4(litColor, alpha);
+    gl_FragColor = vec4(finalColor, alpha);
   }
 `;
 
@@ -160,10 +174,12 @@ function DustParticles({
   count,
   reducedMotion,
   isPaused,
+  isLight,
 }: {
   count: number;
   reducedMotion: boolean;
   isPaused: boolean;
+  isLight: boolean;
 }) {
   const ref = useRef<THREE.Points>(null);
   const positions = useMemo(() => {
@@ -193,9 +209,9 @@ function DustParticles({
       </bufferGeometry>
       <pointsMaterial
         size={0.016}
-        color="#C9D4B8"
+        color={isLight ? "#52634B" : "#C9D4B8"}
         transparent
-        opacity={0.28}
+        opacity={isLight ? 0.22 : 0.28}
         sizeAttenuation
         depthWrite={false}
       />
@@ -208,12 +224,14 @@ function MentorBustScene({
   reducedMotion,
   isEvaluating,
   isPaused,
+  isLight,
   onAssembleProgress,
 }: {
   particleCount: number;
   reducedMotion: boolean;
   isEvaluating: boolean;
   isPaused: boolean;
+  isLight: boolean;
   onAssembleProgress: (p: number) => void;
 }) {
   const groupRef = useRef<THREE.Group>(null);
@@ -236,8 +254,9 @@ function MentorBustScene({
       uPointer: { value: new THREE.Vector2(0, 0) },
       uEvaluating: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) },
+      uIsLight: { value: isLight ? 1 : 0 },
     }),
-    [gl, reducedMotion]
+    [gl, reducedMotion, isLight]
   );
 
   useFrame((state, delta) => {
@@ -246,8 +265,8 @@ function MentorBustScene({
     const clampedDelta = Math.min(delta, 0.05);
     materialRef.current.uniforms.uTime!.value = state.clock.elapsedTime;
     materialRef.current.uniforms.uEvaluating!.value = isEvaluating ? 1.0 : 0.0;
+    materialRef.current.uniforms.uIsLight!.value = isLight ? 1.0 : 0.0;
 
-    // 2.6-second ring-to-character assembly
     if (assembleRef.current < 1) {
       assembleRef.current = Math.min(
         1,
@@ -260,7 +279,6 @@ function MentorBustScene({
       onAssembleProgress(1);
     }
 
-    // One controlled diagonal light sweep after assembly
     if (assembleRef.current >= 0.96 && sweepRef.current < 2.1) {
       sweepRef.current += clampedDelta * 1.9;
       materialRef.current.uniforms.uSweep!.value = sweepRef.current;
@@ -292,6 +310,7 @@ function MentorBustScene({
         count={particleCount > 40000 ? 220 : 100}
         reducedMotion={reducedMotion}
         isPaused={isPaused}
+        isLight={isLight}
       />
       <group ref={groupRef} position={[0, 0.28, 0]}>
         <points>
@@ -343,10 +362,10 @@ function MentorBustScene({
 
 function MentorFallbackSvg() {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(127,168,163,0.08),transparent_65%)] p-6">
+    <div className="flex h-full w-full flex-col items-center justify-center p-4">
       <svg
         viewBox="0 0 180 200"
-        className="h-48 w-44 text-[#C9D4B8]"
+        className="h-44 w-40 text-[var(--mw-on-surface-variant)]"
         aria-label="Sculpted point-cloud AI mentor silhouette"
       >
         <ellipse
@@ -362,19 +381,19 @@ function MentorFallbackSvg() {
         <path
           d="M65 59 Q90 53 115 59"
           fill="none"
-          stroke="#7FA8A3"
+          stroke="var(--mw-secondary)"
           strokeWidth="3"
           strokeLinecap="round"
         />
         <path
           d="M36 172 C38 124 64 110 90 110 C116 110 142 124 144 172"
           fill="none"
-          stroke="#9BA490"
+          stroke="var(--mw-on-surface-muted)"
           strokeWidth="1.5"
           strokeDasharray="2 4"
         />
       </svg>
-      <p className="mt-2 text-xs text-[#9BA490]">
+      <p className="mt-1 text-[11px] text-[var(--mw-on-surface-muted)]">
         MIDWAY AI Mentor (2D Fallback Mode)
       </p>
     </div>
@@ -385,11 +404,16 @@ export function MentorPointCloud({
   reducedMotion,
   isEvaluating,
   isCompleted,
+  theme,
+  graphicsQuality,
   onParticleCountChange,
 }: MentorPointCloudProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglOk] = useState<boolean>(() => isWebGLAvailable());
-  const [particleCount] = useState<number>(() => getAdaptiveParticleCount());
+  const particleCount = useMemo(
+    () => (webglOk ? resolveParticleCount(graphicsQuality) : 0),
+    [webglOk, graphicsQuality]
+  );
   const [assembleProgress, setAssembleProgress] = useState<number>(
     reducedMotion ? 1 : 0
   );
@@ -420,35 +444,37 @@ export function MentorPointCloud({
     return () => obs.disconnect();
   }, []);
 
-  if (!webglOk) {
+  if (!webglOk || particleCount === 0) {
     return <MentorFallbackSvg />;
   }
 
   const effectiveProgress = reducedMotion ? 1 : assembleProgress;
   const pct = Math.round(effectiveProgress * 100);
   const isPaused = !isVisible || !isTabActive;
+  const isLight = theme === "light";
 
   return (
     <MentorWebGLErrorBoundary fallback={<MentorFallbackSvg />}>
-      <div
-        ref={containerRef}
-        className="relative h-full w-full select-none"
-      >
+      <div ref={containerRef} className="relative h-full w-full select-none">
         <Canvas
           dpr={[1, 1.75]}
           camera={{ position: [0, 0.02, 2.85], fov: 36 }}
-          gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+          gl={{
+            antialias: true,
+            alpha: true,
+            powerPreference: "high-performance",
+          }}
         >
           <MentorBustScene
             particleCount={particleCount}
             reducedMotion={reducedMotion}
             isEvaluating={isEvaluating}
             isPaused={isPaused}
+            isLight={isLight}
             onAssembleProgress={setAssembleProgress}
           />
         </Canvas>
 
-        {/* Circular loading ring during 2.6s ring-to-character assembly */}
         {effectiveProgress < 0.99 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="flex flex-col items-center gap-2">
@@ -458,7 +484,7 @@ export function MentorPointCloud({
                   cy="18"
                   r="15"
                   fill="none"
-                  stroke="rgba(201,212,184,0.18)"
+                  stroke="var(--mw-outline-variant)"
                   strokeWidth="1.5"
                 />
                 <circle
@@ -466,14 +492,14 @@ export function MentorPointCloud({
                   cy="18"
                   r="15"
                   fill="none"
-                  stroke="#7FA8A3"
+                  stroke="var(--mw-secondary)"
                   strokeWidth="1.5"
                   strokeDasharray="94.2"
                   strokeDashoffset={94.2 * (1 - effectiveProgress)}
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="font-mono-num text-[11px] tracking-wider text-[#9BA490]">
+              <span className="font-mono-num text-[11px] tracking-wider text-[var(--mw-on-surface-muted)]">
                 {pct}%
               </span>
             </div>
@@ -481,12 +507,12 @@ export function MentorPointCloud({
         )}
 
         {(isEvaluating || isCompleted) && (
-          <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5 text-[10px] text-[#A8ADA1]">
+          <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 isEvaluating
-                  ? "animate-pulse bg-[#7FA8A3]"
-                  : "bg-[#A5CFC9]"
+                  ? "animate-pulse bg-[var(--mw-secondary)]"
+                  : "bg-[var(--mw-success)]"
               }`}
             />
           </div>

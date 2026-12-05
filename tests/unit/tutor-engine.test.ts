@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_PREFERENCES,
+  parsePreferencesSnapshot,
+} from "@/lib/preferences";
+import { buildAuthorizedLearningReportMarkdown } from "@/lib/report-export";
 import { evaluateWithDeterministicFallback } from "@/lib/server/fallback-evaluator";
 import {
   evaluateLearnerTurn,
@@ -25,6 +30,7 @@ import {
 } from "@/lib/server/state-machine";
 import {
   CHECKPOINT_IDS,
+  TutorApiRequestSchema,
   type ModelEvaluation,
 } from "@/lib/tutor-schemas";
 
@@ -560,5 +566,47 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
     const after = applyRevealAction(s, "rev-2");
     expect(after.turnCount).toBe(1);
     expect(after.messages.length).toBe(s.messages.length);
+  });
+
+  it("21. Learning report export includes only authorized data and blocks incomplete runs", () => {
+    const s0 = createInitialSession();
+    expect(() =>
+      buildAuthorizedLearningReportMarkdown(toPublicState(s0, "live"))
+    ).toThrow();
+
+    const revealed = applyRevealAction(s0, "rev-report");
+    const pub = toPublicState(revealed, "live");
+    const md = buildAuthorizedLearningReportMarkdown(pub);
+    expect(md).toContain("MIDWAY — Learning Outcome Report");
+    expect(md).toContain("Getting Started");
+    expect(md).toContain("Authorized Worked Solution");
+    expect(md).not.toContain("GEMINI_API_KEY");
+    expect(md).not.toContain("sessionToken");
+  });
+
+  it("22. Preferences parsing and preferredLanguage request schema validate safely", () => {
+    expect(parsePreferencesSnapshot("invalid-json")).toEqual(DEFAULT_PREFERENCES);
+    const parsed = parsePreferencesSnapshot(
+      JSON.stringify({
+        theme: "light",
+        language: "hinglish",
+        graphicsQuality: "2d",
+        reducedMotionOverride: "reduce",
+        voiceReadAloudEnabled: false,
+      })
+    );
+    expect(parsed.theme).toBe("light");
+    expect(parsed.language).toBe("hinglish");
+    expect(parsed.graphicsQuality).toBe("2d");
+
+    const req = TutorApiRequestSchema.safeParse({
+      action: "submit",
+      runId: "11111111-1111-4111-8111-111111111111",
+      sessionToken: "valid-token-placeholder-1234",
+      submissionId: "sub-lang-1",
+      message: "low=0, high=8",
+      preferredLanguage: "hi",
+    });
+    expect(req.success).toBe(true);
   });
 });

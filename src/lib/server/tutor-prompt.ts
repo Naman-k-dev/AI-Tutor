@@ -1,6 +1,11 @@
 import { CONCEPT_CARD, PRACTICE_ARRAY, PRACTICE_TARGET } from "@/lib/concept-card";
 import { CANONICAL_REFERENCE_SUMMARY_FOR_MODEL } from "@/lib/server/reference-solution";
-import type { CheckpointId, ChatMessage, MisconceptionCategory } from "@/lib/tutor-schemas";
+import type {
+  CheckpointId,
+  ChatMessage,
+  LanguagePreference,
+  MisconceptionCategory,
+} from "@/lib/tutor-schemas";
 
 export const TRUSTED_SYSTEM_INSTRUCTION = `You are MIDWAY, a patient Socratic learning companion restricted to the supplied Binary Search Concept Card.
 Your mission is to develop understanding, not simply deliver answers.
@@ -43,6 +48,7 @@ export interface PromptSessionContext {
   observedMisconceptions: MisconceptionCategory[];
   previousTutorMessages: string[];
   history: ChatMessage[];
+  preferredLanguage?: LanguagePreference;
 }
 
 export function buildEvaluationPayload(
@@ -70,6 +76,7 @@ export function buildEvaluationPayload(
     "",
     "=== AUTHORITATIVE SESSION STATE ===",
     `Current Learner Turn: ${ctx.nextTurnNumber} of 3`,
+    `Preferred Response Language: ${ctx.preferredLanguage ?? "auto"}`,
     `Hints Used So Far: ${ctx.hintsUsed}`,
     `Clarification Used: ${ctx.clarificationUsed}`,
     `Permitted Actions This Turn: ${ctx.permittedActions.join(", ")}`,

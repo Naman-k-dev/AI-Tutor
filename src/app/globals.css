@@ -1,28 +1,56 @@
 @import "tailwindcss";
 
-:root {
-  --stitch-surface: #0f110d;
-  --stitch-surface-low: #181d15;
-  --stitch-surface-container: #20251d;
-  --stitch-surface-high: #2d3229;
-  --stitch-on-surface: #f0e5c8;
-  --stitch-on-surface-variant: #c9d4b8;
-  --stitch-on-surface-muted: #a8ada1;
-  --stitch-primary: #c9d4b8;
-  --stitch-on-primary: #151e0c;
-  --stitch-primary-container: #2a3320;
-  --stitch-on-primary-container: #eaf5d8;
-  --stitch-secondary: #7fa8a3;
-  --stitch-secondary-container: #0a3633;
-  --stitch-on-secondary-container: #c0ebe5;
-  --stitch-outline: #5d6258;
-  --stitch-outline-variant: #2d3229;
+:root,
+[data-theme="dark"] {
+  --mw-surface: #0f110d;
+  --mw-surface-low: #181d15;
+  --mw-surface-container: #20251d;
+  --mw-surface-high: #2d3229;
+  --mw-on-surface: #f0e5c8;
+  --mw-on-surface-variant: #c9d4b8;
+  --mw-on-surface-muted: #a8ada1;
+  --mw-primary: #c9d4b8;
+  --mw-on-primary: #151e0c;
+  --mw-primary-container: #2a3320;
+  --mw-on-primary-container: #eaf5d8;
+  --mw-secondary: #7fa8a3;
+  --mw-secondary-container: #0a3633;
+  --mw-on-secondary-container: #c0ebe5;
+  --mw-outline: #5d6258;
+  --mw-outline-variant: #2d3229;
+  --mw-error-bg: #410002;
+  --mw-error-fg: #ffdad6;
+  --mw-success: #a5cfc9;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --mw-surface: #f5f2e8;
+  --mw-surface-low: #ede9dc;
+  --mw-surface-container: #ffffff;
+  --mw-surface-high: #e5e8df;
+  --mw-on-surface: #263327;
+  --mw-on-surface-variant: #3b4b3c;
+  --mw-on-surface-muted: #52634b;
+  --mw-primary: #526b50;
+  --mw-on-primary: #ffffff;
+  --mw-primary-container: #e3ebdc;
+  --mw-on-primary-container: #263327;
+  --mw-secondary: #37625d;
+  --mw-secondary-container: #dfecea;
+  --mw-on-secondary-container: #183431;
+  --mw-outline: #9aaa95;
+  --mw-outline-variant: #d6dece;
+  --mw-error-bg: #fceae8;
+  --mw-error-fg: #7f1d1d;
+  --mw-success: #37625d;
+  color-scheme: light;
 }
 
 html,
 body {
-  background-color: var(--stitch-surface);
-  color: var(--stitch-on-surface);
+  background-color: var(--mw-surface);
+  color: var(--mw-on-surface);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -49,9 +77,9 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(201, 212, 184, 0.2);
+  background: rgba(120, 130, 110, 0.28);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(201, 212, 184, 0.35);
+  background: rgba(120, 130, 110, 0.45);
 }

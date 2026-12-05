@@ -28,6 +28,24 @@ export const metadata: Metadata = {
     "Discover, don't memorize. An interactive Binary Search Socratic learning laboratory.",
 };
 
+const THEME_INIT_SCRIPT = `
+(function() {
+  try {
+    var pref = localStorage.getItem('midway-theme');
+    if (!pref) {
+      var raw = localStorage.getItem('midway-preferences-v1');
+      if (raw) pref = JSON.parse(raw).theme;
+    }
+    var resolved = (pref === 'light' || pref === 'dark')
+      ? pref
+      : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.setAttribute('data-theme', resolved);
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  }
+})();
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -36,9 +54,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable}`}
     >
-      <body className="min-h-screen bg-[#0F110D] text-[#F0E5C8] selection:bg-[#7FA8A3]/25 selection:text-[#F0E5C8]">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--mw-surface)] text-[var(--mw-on-surface)] selection:bg-[var(--mw-primary-container)] selection:text-[var(--mw-on-primary-container)]">
         {children}
       </body>
     </html>

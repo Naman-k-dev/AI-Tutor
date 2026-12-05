@@ -39,26 +39,30 @@ export function ArrayFallback2D({
             completedFoundIndex !== idx);
 
         let containerClass =
-          "bg-[#20251D] border-[#2D3229] text-[#F0E5C8]";
-        let valClass = "text-[#F0E5C8]";
-        let idxClass = "text-[#A8ADA1]";
+          "bg-[var(--mw-surface-container)] border-[var(--mw-outline-variant)]";
+        let valClass = "text-[var(--mw-on-surface)]";
+        let idxClass = "text-[var(--mw-on-surface-muted)]";
 
         if (isFoundInReplay || isFoundInSummary || isMid) {
-          containerClass = "bg-[#0A3633] border-[#7FA8A3]";
-          valClass = "text-[#C0EBE5]";
-          idxClass = "text-[#7FA8A3]";
+          containerClass =
+            "bg-[var(--mw-secondary-container)] border-[var(--mw-secondary)]";
+          valClass = "text-[var(--mw-on-secondary-container)]";
+          idxClass = "text-[var(--mw-secondary)]";
         } else if (isBoundary) {
-          containerClass = "bg-[#20251D] border-[#C9D4B8]";
-          valClass = "text-[#F0E5C8]";
-          idxClass = "text-[#C9D4B8]";
+          containerClass =
+            "bg-[var(--mw-surface-container)] border-[var(--mw-primary)]";
+          valClass = "text-[var(--mw-on-surface)]";
+          idxClass = "text-[var(--mw-primary)]";
         } else if (isInRange) {
-          containerClass = "bg-[#20251D] border-[#5D6258]";
-          valClass = "text-[#F0E5C8]";
-          idxClass = "text-[#A8ADA1]";
+          containerClass =
+            "bg-[var(--mw-surface-container)] border-[var(--mw-outline)]";
+          valClass = "text-[var(--mw-on-surface)]";
+          idxClass = "text-[var(--mw-on-surface-muted)]";
         } else if (isEliminated) {
-          containerClass = "bg-[#0F110D] border-[#2D3229]";
-          valClass = "text-[#A8ADA1]";
-          idxClass = "text-[#A8ADA1]";
+          containerClass =
+            "bg-[var(--mw-surface)] border-[var(--mw-outline-variant)] opacity-55";
+          valClass = "text-[var(--mw-on-surface-muted)]";
+          idxClass = "text-[var(--mw-on-surface-muted)]";
         }
 
         let indexLabel = String(idx);
@@ -82,10 +86,14 @@ export function ArrayFallback2D({
             key={idx}
             className={`flex flex-col items-center justify-between rounded border px-1 py-2.5 transition-colors duration-150 sm:py-3.5 ${containerClass}`}
           >
-            <span className={`font-mono-num text-[18px] leading-[22px] font-medium ${valClass}`}>
+            <span
+              className={`font-mono-num text-[18px] leading-[22px] font-medium ${valClass}`}
+            >
               {val}
             </span>
-            <span className={`font-mono-num mt-1 text-[11px] leading-[16px] font-medium tracking-[0.3px] ${idxClass}`}>
+            <span
+              className={`font-mono-num mt-1 text-[11px] leading-[16px] font-medium tracking-[0.3px] ${idxClass}`}
+            >
               {indexLabel}
             </span>
           </div>

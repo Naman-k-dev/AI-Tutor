@@ -16,7 +16,7 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
 ## Technology Stack
 
 - **Framework**: Next.js 16 (App Router), React 19, TypeScript (strict mode)
-- **Styling & Motion**: Tailwind CSS v4, Motion (`prefers-reduced-motion` aware), Lucide icons
+- **Appearance & Accessibility**: Light, Dark, and System themes (`#0F110D` Stitch Dark / `#F5F2E8` Warm-Paper Light) with zero-flash theme initialization, `prefers-reduced-motion`, optional browser Voice Dictation & Read-Aloud, Replay Speed (`0.75×`/`1×`/`1.5×`), Fullscreen Array View, and client-side Markdown Learning Report export.
 - **3D Laboratory**: Three.js, React Three Fiber, Drei (`frameloop="demand"`, lazy-loaded, with 2D non-WebGL fallback)
 - **AI & Validation**: `@google/genai` (server-side Gemini Flash via `GEMINI_MODEL`, default `gemini-3.5-flash-lite`), Zod structured JSON validation
 - **Testing**: Vitest (deterministic unit tests) & Playwright (end-to-end browser verification)
@@ -66,9 +66,9 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
 ```bash
 npm run lint       # ESLint (0 errors)
 npm run typecheck  # tsc --noEmit (0 errors)
-npm test           # Vitest unit suite (20/20 passing)
+npm test           # Vitest unit suite (22/22 passing)
 npm run build      # Next.js production build
-npm run test:e2e   # Playwright browser suite (8/8 passing)
+npm run test:e2e   # Playwright browser suite (10/10 passing)
 ```
 
 ## Deployment (Vercel Free Tier)

@@ -7,6 +7,8 @@ interface ReplayControlsProps {
   steps: ReplayStep[];
   currentIndex: number;
   isPlaying: boolean;
+  playbackSpeed: 0.75 | 1 | 1.5;
+  onChangeSpeed: (speed: 0.75 | 1 | 1.5) => void;
   onPrev: () => void;
   onNext: () => void;
   onSelectStep: (index: number) => void;
@@ -18,6 +20,8 @@ export function ReplayControls({
   steps,
   currentIndex,
   isPlaying,
+  playbackSpeed,
+  onChangeSpeed,
   onPrev,
   onNext,
   onSelectStep,
@@ -33,15 +37,15 @@ export function ReplayControls({
       role="region"
       aria-label="Post-Run Reasoning Replay Controls"
     >
-      {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-[#2D3229] bg-[#20251D] p-3.5">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onPrev}
             disabled={currentIndex === 0}
             aria-label="Previous replay step"
-            className="inline-flex h-9 w-9 items-center justify-center rounded border border-[#2D3229] bg-[#0F110D] text-[#C9D4B8] transition-colors hover:bg-[#2D3229] hover:text-[#F0E5C8] disabled:cursor-not-allowed disabled:opacity-40"
+            title="Previous step"
+            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-variant)] transition-colors hover:bg-[var(--mw-surface-high)] hover:text-[var(--mw-on-surface)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -51,7 +55,8 @@ export function ReplayControls({
             onClick={onNext}
             disabled={currentIndex >= steps.length - 1}
             aria-label="Next replay step"
-            className="inline-flex h-9 w-9 items-center justify-center rounded border border-[#2D3229] bg-[#0F110D] text-[#C9D4B8] transition-colors hover:bg-[#2D3229] hover:text-[#F0E5C8] disabled:cursor-not-allowed disabled:opacity-40"
+            title="Next step"
+            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-variant)] transition-colors hover:bg-[var(--mw-surface-high)] hover:text-[var(--mw-on-surface)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -60,16 +65,16 @@ export function ReplayControls({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause replay" : "Play replay"}
-            className="inline-flex h-9 items-center gap-1.5 rounded border border-[#5D6258] bg-[#0F110D] px-3 text-xs font-medium text-[#F0E5C8] transition-colors hover:bg-[#2D3229]"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-3 text-xs font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)]"
           >
             {isPlaying ? (
               <>
-                <Pause className="h-3.5 w-3.5 text-[#7FA8A3]" />
+                <Pause className="h-3.5 w-3.5 text-[var(--mw-secondary)]" />
                 Pause
               </>
             ) : (
               <>
-                <Play className="h-3.5 w-3.5 text-[#7FA8A3]" />
+                <Play className="h-3.5 w-3.5 text-[var(--mw-secondary)]" />
                 Replay
               </>
             )}
@@ -79,14 +84,36 @@ export function ReplayControls({
             type="button"
             onClick={onResetReplay}
             aria-label="Restart replay from step 1"
-            className="inline-flex h-9 w-9 items-center justify-center rounded border border-[#2D3229] bg-[#0F110D] text-[#A8ADA1] transition-colors hover:bg-[#2D3229] hover:text-[#F0E5C8]"
+            title="Restart replay"
+            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] transition-colors hover:bg-[var(--mw-surface-high)] hover:text-[var(--mw-on-surface)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
+
+          <div
+            className="flex items-center gap-1 border-l border-[var(--mw-outline-variant)] pl-2"
+            role="group"
+            aria-label="Playback speed"
+          >
+            {([0.75, 1, 1.5] as const).map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                onClick={() => onChangeSpeed(spd)}
+                className={`font-mono-num cursor-pointer rounded border px-1.5 py-1 text-[11px] transition-colors ${
+                  playbackSpeed === spd
+                    ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] text-[var(--mw-on-secondary-container)]"
+                    : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                }`}
+              >
+                {spd}×
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="font-mono-num mr-2 text-xs text-[#A8ADA1]">
+          <span className="font-mono-num mr-2 text-xs text-[var(--mw-on-surface-muted)]">
             Step {currentIndex + 1} / {steps.length}
           </span>
           {steps.map((s, idx) => {
@@ -96,10 +123,10 @@ export function ReplayControls({
                 key={s.iteration}
                 type="button"
                 onClick={() => onSelectStep(idx)}
-                className={`font-mono-num rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`font-mono-num cursor-pointer rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? "border-[#7FA8A3] bg-[#0A3633] text-[#C0EBE5]"
-                    : "border-[#2D3229] bg-[#0F110D] text-[#A8ADA1] hover:text-[#F0E5C8]"
+                    ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] text-[var(--mw-on-secondary-container)]"
+                    : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
                 }`}
               >
                 Step {idx + 1}
@@ -110,12 +137,12 @@ export function ReplayControls({
       </div>
 
       {/* Step-by-Step Reasoning Trace */}
-      <div className="flex flex-col gap-1.5 rounded border border-[#5D6258] bg-[#20251D] p-4">
-        <span className="font-mono-num text-xs font-medium uppercase tracking-[0.3px] text-[#7FA8A3]">
+      <div className="flex flex-col gap-1.5 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-4">
+        <span className="font-mono-num text-xs font-medium uppercase tracking-[0.3px] text-[var(--mw-secondary)]">
           STEP {current.iteration} · INTERVAL [{current.low}..{current.high}] ·
           INSPECTED: {current.inspectedCount}
         </span>
-        <p className="text-[14px] leading-[21px] text-[#F0E5C8]">
+        <p className="text-[14px] leading-[21px] text-[var(--mw-on-surface)]">
           {current.explanation}
         </p>
       </div>
@@ -135,29 +162,35 @@ export function ReplayControls({
               key={s.iteration}
               type="button"
               onClick={() => onSelectStep(idx)}
-              className={`flex flex-col gap-1 rounded border p-3 text-left transition-colors ${
+              className={`flex cursor-pointer flex-col gap-1 rounded border p-3 text-left transition-colors ${
                 active
-                  ? "border-[#7FA8A3] bg-[#0A3633]"
-                  : "border-[#2D3229] bg-[#0F110D] hover:border-[#5D6258]"
+                  ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)]"
+                  : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] hover:border-[var(--mw-outline)]"
               }`}
             >
               <span
                 className={`font-mono-num text-xs font-medium ${
-                  active ? "text-[#7FA8A3]" : "text-[#A8ADA1]"
+                  active
+                    ? "text-[var(--mw-secondary)]"
+                    : "text-[var(--mw-on-surface-muted)]"
                 }`}
               >
                 STEP {s.iteration}
               </span>
               <span
                 className={`font-mono-num text-xs ${
-                  active ? "text-[#C0EBE5]" : "text-[#F0E5C8]"
+                  active
+                    ? "text-[var(--mw-on-secondary-container)]"
+                    : "text-[var(--mw-on-surface)]"
                 }`}
               >
                 [{s.low}..{s.high}] mid={s.mid} ({s.midValue})
               </span>
               <span
                 className={`text-[13px] ${
-                  active ? "text-[#C0EBE5]" : "text-[#A8ADA1]"
+                  active
+                    ? "text-[var(--mw-on-secondary-container)]"
+                    : "text-[var(--mw-on-surface-muted)]"
                 }`}
               >
                 {opText}

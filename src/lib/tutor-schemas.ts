@@ -156,6 +156,15 @@ export interface TutorPublicState {
   providerStatus: "live" | "fallback";
 }
 
+export const LanguagePreferenceSchema = z.enum([
+  "auto",
+  "en",
+  "hi",
+  "hinglish",
+]);
+
+export type LanguagePreference = z.infer<typeof LanguagePreferenceSchema>;
+
 export const TutorApiRequestSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("start"),
@@ -166,6 +175,7 @@ export const TutorApiRequestSchema = z.discriminatedUnion("action", [
     sessionToken: z.string().min(10).max(8192),
     submissionId: z.string().min(4).max(128),
     message: z.string().max(2000),
+    preferredLanguage: LanguagePreferenceSchema.optional(),
   }),
   z.object({
     action: z.literal("reveal"),

@@ -181,4 +181,72 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test("9. Theme switching persists without resetting active run or consuming turns", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const input = page.getByLabel("Your Binary Search explanation");
+    await input.fill("I start with low = 0 and high = 8.");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+
+    const beforeTheme = await page.locator("html").getAttribute("data-theme");
+    const flippedTheme = beforeTheme === "dark" ? "light" : "dark";
+
+    // Toggle theme via quick header button -> flips without losing turn or message
+    await page
+      .getByRole("button", { name: "Toggle light or dark theme" })
+      .first()
+      .click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-theme",
+      flippedTheme
+    );
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+    await expect(
+      page.getByText("I start with low = 0 and high = 8.")
+    ).toBeVisible();
+
+    // Explicitly choose light via Preferences modal and verify persistence across reload
+    await page
+      .getByRole("button", { name: "Open workspace preferences" })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "light", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  });
+
+  test("10. Preferences modal, 2D graphics switch, Escape close, and Learning Report download", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    // Open Preferences, switch language & 2D graphics, close with Escape
+    await page.getByRole("button", { name: "Open workspace preferences" }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "Hinglish" }).click();
+    await page.getByRole("button", { name: "2D", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+    await expect(page.getByText("MIDWAY AI Mentor (2D Fallback Mode)")).toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
+
+    // Complete run & test Download Learning Report
+    await page.getByLabel("Your Binary Search explanation").fill(CORRECT_FULL_TRACE);
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("understanding-label")).toHaveText(
+      "Demonstrated Understanding"
+    );
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download Learning Report" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^midway-learning-report-.*\.md$/);
+  });
 });

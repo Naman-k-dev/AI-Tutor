@@ -145,6 +145,7 @@ export async function POST(req: NextRequest) {
         .filter((m) => m.role === "tutor")
         .map((m) => m.content),
       history: session.messages,
+      preferredLanguage: input.preferredLanguage ?? "auto",
     };
 
     const { evaluation, fallbackUsed } = await evaluateLearnerTurn(
