@@ -22,6 +22,14 @@ export function buildAuthorizedLearningReportMarkdown(
           .join("\n")
       : "- None independently demonstrated before completion.";
 
+  const correctedLines =
+    state.summary.correctedMisconceptions &&
+    state.summary.correctedMisconceptions.length > 0
+      ? state.summary.correctedMisconceptions
+          .map((m) => `- ${MISCONCEPTION_LABELS[m]} (corrected by learner)`)
+          .join("\n")
+      : "- None.";
+
   const gapLines =
     state.summary.unresolvedMisconceptions.length > 0
       ? state.summary.unresolvedMisconceptions
@@ -48,6 +56,9 @@ export function buildAuthorizedLearningReportMarkdown(
     "",
     "## Demonstrated Reasoning Evidence",
     demonstratedLines,
+    "",
+    "## Corrected Misconceptions",
+    correctedLines,
     "",
     "## Unresolved Reasoning Gaps",
     gapLines,

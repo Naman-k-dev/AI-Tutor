@@ -32,6 +32,7 @@ export function createInitialSession(): ServerSessionState {
     messages: [],
     demonstratedCheckpoints: [],
     observedMisconceptions: [],
+    everObservedMisconceptions: [],
     visualHintAid: null,
     summary: null,
     processedSubmissionIds: [],
@@ -219,6 +220,7 @@ export function applyRevealAction(
         "The worked solution was revealed before all Binary Search reasoning checkpoints were independently demonstrated.",
       demonstratedCheckpoints: session.demonstratedCheckpoints,
       unresolvedMisconceptions: session.observedMisconceptions,
+      correctedMisconceptions: [],
       turnsUsed: nextTurn,
       hintsUsed: session.hintsUsed,
       nextStep:
@@ -251,6 +253,12 @@ export function applyEvaluationTurn(
   const updatedMisconceptions = mergeMisconceptions(
     session.observedMisconceptions,
     evalResult
+  );
+  const everObservedMisconceptions = Array.from(
+    new Set<MisconceptionCategory>([
+      ...(session.everObservedMisconceptions ?? session.observedMisconceptions),
+      ...updatedMisconceptions,
+    ])
   );
 
   const isFullyCorrect =
@@ -293,6 +301,7 @@ export function applyEvaluationTurn(
       solutionRevealed: true,
       demonstratedCheckpoints: updatedCheckpoints,
       observedMisconceptions: updatedMisconceptions,
+      everObservedMisconceptions,
       visualHintAid: null,
       processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
       messages: [
@@ -312,6 +321,7 @@ export function applyEvaluationTurn(
           "You requested the worked solution before completing the trace independently.",
         demonstratedCheckpoints: updatedCheckpoints,
         unresolvedMisconceptions: updatedMisconceptions,
+        correctedMisconceptions: [],
         turnsUsed: nextTurn,
         hintsUsed: session.hintsUsed,
         nextStep:
@@ -341,6 +351,7 @@ export function applyEvaluationTurn(
       solutionRevealed: false,
       demonstratedCheckpoints: updatedCheckpoints,
       observedMisconceptions: [],
+      everObservedMisconceptions,
       visualHintAid: null,
       processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
       messages: [
@@ -361,6 +372,7 @@ export function applyEvaluationTurn(
         reason: safeReason,
         demonstratedCheckpoints: updatedCheckpoints,
         unresolvedMisconceptions: [],
+        correctedMisconceptions: everObservedMisconceptions,
         turnsUsed: nextTurn,
         hintsUsed: session.hintsUsed,
         nextStep: safeNextStep,
@@ -386,6 +398,7 @@ export function applyEvaluationTurn(
       solutionRevealed: true,
       demonstratedCheckpoints: updatedCheckpoints,
       observedMisconceptions: updatedMisconceptions,
+      everObservedMisconceptions,
       visualHintAid: null,
       processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
       messages: [
@@ -409,6 +422,7 @@ export function applyEvaluationTurn(
           updatedMisconceptions.length > 0
             ? updatedMisconceptions
             : ["incomplete_reasoning"],
+        correctedMisconceptions: [],
         turnsUsed: nextTurn,
         hintsUsed: session.hintsUsed,
         nextStep: normalizeSingleNextStep(
@@ -431,6 +445,7 @@ export function applyEvaluationTurn(
       turnCount: nextTurn,
       demonstratedCheckpoints: updatedCheckpoints,
       observedMisconceptions: updatedMisconceptions,
+      everObservedMisconceptions,
       visualHintAid: null,
       processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
       messages: [
@@ -466,6 +481,7 @@ export function applyEvaluationTurn(
       clarificationUsed: true,
       demonstratedCheckpoints: updatedCheckpoints,
       observedMisconceptions: updatedMisconceptions,
+      everObservedMisconceptions,
       visualHintAid: null,
       processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
       messages: [
@@ -496,6 +512,7 @@ export function applyEvaluationTurn(
     hintsUsed: nextHintLevel,
     demonstratedCheckpoints: updatedCheckpoints,
     observedMisconceptions: updatedMisconceptions,
+    everObservedMisconceptions,
     visualHintAid: computeVisualHintAid(nextHintLevel, updatedMisconceptions),
     processedSubmissionIds: [...session.processedSubmissionIds, submissionId],
     messages: [

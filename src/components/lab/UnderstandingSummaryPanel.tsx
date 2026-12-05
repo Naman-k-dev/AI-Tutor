@@ -2,10 +2,11 @@
 
 import { ArrowRight, Download } from "lucide-react";
 import { buildAuthorizedLearningReportMarkdown } from "@/lib/report-export";
-import type {
-  TutorPublicState,
-  UnderstandingLabel,
-  UnderstandingSummary,
+import {
+  MISCONCEPTION_LABELS,
+  type TutorPublicState,
+  type UnderstandingLabel,
+  type UnderstandingSummary,
 } from "@/lib/tutor-schemas";
 
 interface UnderstandingSummaryPanelProps {
@@ -76,6 +77,28 @@ export function UnderstandingSummaryPanel({
       <p className="text-[14px] leading-[21px] text-[var(--mw-on-surface-variant)]">
         {summary.reason}
       </p>
+
+      {((summary.correctedMisconceptions?.length ?? 0) > 0 ||
+        summary.unresolvedMisconceptions.length > 0) && (
+        <div className="flex flex-wrap gap-1.5">
+          {summary.correctedMisconceptions?.map((m) => (
+            <span
+              key={`summary-corrected-${m}`}
+              className="rounded border border-[var(--mw-primary)] bg-[var(--mw-primary-container)] px-2 py-0.5 text-[11px] font-medium text-[var(--mw-on-primary-container)]"
+            >
+              Corrected: {MISCONCEPTION_LABELS[m]}
+            </span>
+          ))}
+          {summary.unresolvedMisconceptions.map((m) => (
+            <span
+              key={`summary-unresolved-${m}`}
+              className="rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--mw-on-surface-muted)]"
+            >
+              Unresolved: {MISCONCEPTION_LABELS[m]}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--mw-outline-variant)] pt-3.5">
         <div className="flex flex-1 items-start gap-2.5">

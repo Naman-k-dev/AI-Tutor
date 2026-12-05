@@ -140,25 +140,31 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     await context.close();
   });
 
-  test("7. Keyboard Enter submission + full 3-step replay verification", async ({
+  test("7. Enter inserts newline, Ctrl/Cmd+Enter submits + full 3-step replay scrubber & speed controls", async ({
     page,
   }) => {
     await page.goto("/");
     const input = page.getByLabel("Your Binary Search explanation");
     await input.focus();
-    await input.fill(CORRECT_FULL_TRACE);
+    await input.fill("Line 1");
     await input.press("Enter");
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
+    await expect(input).toHaveValue("Line 1\n");
+
+    await input.fill(CORRECT_FULL_TRACE);
+    await input.press("ControlOrMeta+Enter");
 
     await expect(page.getByTestId("understanding-label")).toHaveText(
       "Demonstrated Understanding"
     );
     await page.getByRole("button", { name: "Replay Solution" }).click();
     await expect(page.getByText("Step 1 / 3")).toBeVisible();
-    await page.getByRole("button", { name: "Next replay step" }).click();
-    await expect(page.getByText("Step 2 / 3")).toBeVisible();
-    await page.getByRole("button", { name: "Next replay step" }).click();
+
+    await page.getByRole("button", { name: "2×" }).click();
+    await page.getByRole("slider", { name: "Replay timeline scrubber" }).fill("2");
     await expect(page.getByText("Step 3 / 3")).toBeVisible();
     await expect(page.getByText("5 · FOUND")).toBeVisible();
+
     await page.getByRole("button", { name: "Back to Summary" }).click();
     await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
   });
@@ -233,7 +239,7 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     await page.getByRole("button", { name: "2D", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).not.toBeVisible();
-    await expect(page.getByText("MIDWAY AI Mentor (2D Fallback Mode)")).toBeVisible();
+    await expect(page.getByText("MIDWAY AI Mentor (2D Mode)")).toBeVisible();
     await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
 
     // Complete run & test Download Learning Report
@@ -248,5 +254,51 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
       page.getByRole("button", { name: "Download Learning Report" }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^midway-learning-report-.*\.md$/);
+  });
+
+  test("11. Pre-attempt Intelligence shows Awaiting your first attempt & interactive array draft is spoiler-free", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page.getByText("Awaiting your first attempt").first()).toBeVisible();
+    await expect(page.getByText("Awaiting evidence").first()).toBeVisible();
+
+    // Select an array tile first, then mark learner draft pointer without consuming turns or revealing solutions
+    await page.getByRole("button", { name: "Array index 4, value 23" }).click();
+    await page.getByRole("button", { name: "Mark Draft M" }).click();
+    await expect(page.getByText("4 · M?")).toBeVisible();
+
+    await page.getByRole("button", { name: "Reset Markers" }).click();
+    await expect(page.getByText("4 · M?")).not.toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
+  });
+
+  test("12. Structured Trace Builder & Ctrl/Cmd+K Command Palette work without consuming turns", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    // Open & close Command Palette with Ctrl/Cmd+K -> Escape
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(
+      page.getByRole("dialog", { name: /Command Palette/i })
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("dialog", { name: /Command Palette/i })
+    ).not.toBeVisible();
+
+    // Switch to Trace Builder -> starts blank, applies into Free-Text without submitting
+    await page.getByRole("tab", { name: "Trace Builder" }).click();
+    await expect(page.getByLabel("Proposed initial low")).toHaveValue("");
+    await page.getByLabel("Proposed initial low").fill("0");
+    await page.getByLabel("Proposed initial high").fill("8");
+    await page.getByRole("button", { name: "Add Row" }).click();
+    await page.getByRole("button", { name: "Apply to Explanation" }).click();
+
+    await expect(
+      page.getByLabel("Your Binary Search explanation")
+    ).toHaveValue(/Initial bounds: low = 0, high = 8\./);
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
   });
 });

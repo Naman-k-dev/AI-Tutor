@@ -129,6 +129,7 @@ export interface UnderstandingSummary {
   label: UnderstandingLabel;
   reason: string;
   demonstratedCheckpoints: CheckpointId[];
+  correctedMisconceptions?: MisconceptionCategory[];
   unresolvedMisconceptions: MisconceptionCategory[];
   turnsUsed: number;
   hintsUsed: number;
@@ -149,6 +150,7 @@ export interface TutorPublicState {
   messages: ChatMessage[];
   demonstratedCheckpoints: CheckpointId[];
   observedMisconceptions: MisconceptionCategory[];
+  correctedMisconceptions?: MisconceptionCategory[];
   visualHintAid: VisualHintAid | null;
   summary: UnderstandingSummary | null;
   replayTrace: ReplayStep[] | null;

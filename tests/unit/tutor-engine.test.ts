@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { convertStructuredTraceToText } from "@/components/lab/StructuredTraceBuilder";
 import {
   DEFAULT_PREFERENCES,
   parsePreferencesSnapshot,
@@ -608,5 +609,114 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
       preferredLanguage: "hi",
     });
     expect(req.success).toBe(true);
+  });
+
+  it("23. Structured trace conversion preserves learner values without fabricating missing data", () => {
+    const emptyText = convertStructuredTraceToText({
+      initialLow: "",
+      initialHigh: "",
+      iterations: [
+        { id: 1, mid: "", value: "", comparison: "lt", nextLow: "", nextHigh: "" },
+      ],
+      finalIndex: "",
+      inspectedCount: "",
+    });
+    expect(emptyText).toBe("");
+
+    const filledText = convertStructuredTraceToText({
+      initialLow: "0",
+      initialHigh: "8",
+      iterations: [
+        { id: 1, mid: "4", value: "23", comparison: "lt", nextLow: "5", nextHigh: "8" },
+      ],
+      finalIndex: "5",
+      inspectedCount: "3",
+    });
+    expect(filledText).toContain("Initial bounds: low = 0, high = 8.");
+    expect(filledText).toContain(
+      "Iteration 1: mid = 4, value = 23 (< target), update low = 5, high = 8."
+    );
+    expect(filledText).toContain("Final target index: 5.");
+    expect(filledText).toContain("Middle elements inspected: 3.");
+  });
+
+  it("24. Corrected vs revealed-answer misconceptions are tracked accurately", () => {
+    // Learner resolves Turn 1 misconception independently on Turn 2
+    let s = createInitialSession();
+    s = applyEvaluationTurn(
+      s,
+      "Check 3, 8, 12...",
+      makeEval({
+        assessment: "incorrect",
+        misconceptions: ["linear_search_confusion"],
+        suggestedAction: "hint",
+      }),
+      "sub-m1",
+      false
+    );
+    expect(s.observedMisconceptions).toEqual(["linear_search_confusion"]);
+
+    s = applyEvaluationTurn(
+      s,
+      "Full binary search trace",
+      makeEval({
+        assessment: "correct",
+        misconceptions: [],
+        missingCheckpoints: [],
+        suggestedAction: "complete",
+        evidence: CHECKPOINT_IDS.map((checkpoint) => ({
+          checkpoint,
+          quote: "full",
+        })),
+      }),
+      "sub-m2",
+      false
+    );
+    expect(s.completed).toBe(true);
+    expect(s.solutionRevealed).toBe(false);
+    expect(s.summary?.correctedMisconceptions).toEqual([
+      "linear_search_confusion",
+    ]);
+    expect(toPublicState(s, "live").correctedMisconceptions).toEqual([
+      "linear_search_confusion",
+    ]);
+
+    // Turn 1 misconception followed by Show Solution must NOT mark misconception corrected
+    let sReveal = createInitialSession();
+    sReveal = applyEvaluationTurn(
+      sReveal,
+      "mid is 3",
+      makeEval({
+        assessment: "incorrect",
+        misconceptions: ["incorrect_midpoint_calculation"],
+        suggestedAction: "hint",
+      }),
+      "sub-r1",
+      false
+    );
+    sReveal = applyRevealAction(sReveal, "sub-r2");
+    expect(sReveal.solutionRevealed).toBe(true);
+    expect(sReveal.summary?.correctedMisconceptions).toEqual([]);
+    expect(toPublicState(sReveal, "live").correctedMisconceptions).toEqual([]);
+  });
+
+  it("25. Preferences snapshot validates speechRate and voiceURI safely", () => {
+    const parsed = parsePreferencesSnapshot(
+      JSON.stringify({
+        speechRate: 1.25,
+        voiceURI: "com.apple.voice.compact.en-US.Samantha",
+      })
+    );
+    expect(parsed.speechRate).toBe(1.25);
+    expect(parsed.voiceURI).toBe("com.apple.voice.compact.en-US.Samantha");
+
+    const invalid = parsePreferencesSnapshot(
+      JSON.stringify({
+        speechRate: 99,
+        voiceURI: 42,
+      })
+    );
+    expect(invalid.speechRate).toBe(DEFAULT_PREFERENCES.speechRate);
+    expect(invalid.voiceURI).toBe(DEFAULT_PREFERENCES.voiceURI);
   });
 });

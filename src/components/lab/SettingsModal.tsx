@@ -6,6 +6,7 @@ import {
   DEFAULT_PREFERENCES,
   type GraphicsQualityPreference,
   type MidwayPreferences,
+  type SpeechRatePreference,
   type ThemePreference,
 } from "@/lib/preferences";
 import type { LanguagePreference } from "@/lib/tutor-schemas";
@@ -13,6 +14,7 @@ import type { LanguagePreference } from "@/lib/tutor-schemas";
 interface SettingsModalProps {
   open: boolean;
   preferences: MidwayPreferences;
+  voices?: Array<{ voiceURI: string; name: string; lang: string }>;
   onUpdate: (next: MidwayPreferences) => void;
   onClose: () => void;
 }
@@ -20,6 +22,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   preferences,
+  voices = [],
   onUpdate,
   onClose,
 }: SettingsModalProps) {
@@ -213,6 +216,78 @@ export function SettingsModal({
             >
               {preferences.voiceReadAloudEnabled ? "On" : "Off"}
             </button>
+          </div>
+
+          {/* Speech Rate */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--mw-on-surface)]">Read-Aloud speed</span>
+            <div className="flex items-center gap-1" role="group" aria-label="Read-aloud speed">
+              {([0.85, 1, 1.25] as SpeechRatePreference[]).map((rate) => (
+                <button
+                  key={rate}
+                  type="button"
+                  onClick={() => onUpdate({ ...preferences, speechRate: rate })}
+                  aria-pressed={preferences.speechRate === rate}
+                  className={`cursor-pointer rounded border px-2 py-1 font-mono-num text-[11px] transition-colors ${
+                    preferences.speechRate === rate
+                      ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                      : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                  }`}
+                >
+                  {rate}×
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Preferred Voice */}
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="midway-voice-select"
+              className="text-[var(--mw-on-surface)] shrink-0"
+            >
+              Mentor voice
+            </label>
+            <select
+              id="midway-voice-select"
+              value={preferences.voiceURI}
+              onChange={(e) =>
+                onUpdate({ ...preferences, voiceURI: e.target.value })
+              }
+              className="max-w-[210px] rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-2 py-1 text-[11px] text-[var(--mw-on-surface)]"
+            >
+              <option value="">System / Auto ({preferences.language})</option>
+              {voices.map((v) => (
+                <option key={v.voiceURI} value={v.voiceURI}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Keyboard Shortcuts Help */}
+          <div className="rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-2.5 text-[11px] text-[var(--mw-on-surface-muted)]">
+            <div className="mb-1 font-mono-num uppercase tracking-wider text-[10px] text-[var(--mw-on-surface)]">
+              Keyboard Shortcuts
+            </div>
+            <div className="grid grid-cols-2 gap-y-1 gap-x-2">
+              <span>Submit explanation</span>
+              <span className="text-right font-mono-num text-[var(--mw-on-surface)]">
+                Ctrl / Cmd + Enter
+              </span>
+              <span>Insert newline</span>
+              <span className="text-right font-mono-num text-[var(--mw-on-surface)]">
+                Enter
+              </span>
+              <span>Command palette</span>
+              <span className="text-right font-mono-num text-[var(--mw-on-surface)]">
+                Ctrl / Cmd + K
+              </span>
+              <span>Close panel / modal</span>
+              <span className="text-right font-mono-num text-[var(--mw-on-surface)]">
+                Esc
+              </span>
+            </div>
           </div>
         </div>
 

@@ -14,18 +14,21 @@ import {
   AlertCircle,
   Brain,
   ChevronDown,
+  Command,
   Lightbulb,
   Maximize2,
   Mic,
   MicOff,
   Minimize2,
   Moon,
+  Pause,
   Play,
   RotateCcw,
   SearchCheck,
   SlidersHorizontal,
   Square,
   Sun,
+  Undo2,
   Volume2,
   X,
 } from "lucide-react";
@@ -45,9 +48,20 @@ import {
   type CheckpointId,
   type TutorPublicState,
 } from "@/lib/tutor-schemas";
-import { ArrayFallback2D } from "@/components/lab/ArrayFallback2D";
+import { useSpeechDictation } from "@/hooks/useSpeechDictation";
+import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
+import {
+  ArrayFallback2D,
+  type LearnerArrayDraft,
+} from "@/components/lab/ArrayFallback2D";
+import {
+  CommandPalette,
+  type CommandPaletteAction,
+} from "@/components/lab/CommandPalette";
+import type { MentorInteractionState } from "@/components/lab/MentorPointCloud";
 import { ReplayControls } from "@/components/lab/ReplayControls";
 import { SettingsModal } from "@/components/lab/SettingsModal";
+import { StructuredTraceBuilder } from "@/components/lab/StructuredTraceBuilder";
 import { UnderstandingSummaryPanel } from "@/components/lab/UnderstandingSummaryPanel";
 
 const MentorPointCloud = dynamic(
@@ -78,27 +92,62 @@ const CHECKPOINT_DISPLAY: Array<{ id: CheckpointId; label: string }> = [
   { id: "inspection_count", label: "Inspected Mids" },
 ];
 
-interface BrowserSpeechRecognition {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((ev: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
+function renderHighlightedSpeechText(
+  text: string,
+  wordRange: { start: number; end: number } | null,
+  speakingMsgId: string | null,
+  msgId: string
+): React.ReactNode {
+  if (!wordRange || speakingMsgId !== msgId || wordRange.end <= wordRange.start) {
+    return text;
+  }
+  const start = Math.max(0, Math.min(text.length, wordRange.start));
+  const end = Math.max(start, Math.min(text.length, wordRange.end));
+  if (end <= start) return text;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="rounded bg-[var(--mw-secondary-container)] px-0.5 text-[var(--mw-on-secondary-container)]">
+        {text.slice(start, end)}
+      </mark>
+      {text.slice(end)}
+    </>
+  );
 }
 
-function getSpeechRecognitionCtor():
-  | (new () => BrowserSpeechRecognition)
-  | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => BrowserSpeechRecognition;
-    webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+function getCheckpointDisplayStatus(
+  cpId: CheckpointId,
+  tutorState: TutorPublicState | null
+): {
+  label:
+    | "Awaiting evidence"
+    | "Demonstrated"
+    | "Needs further reasoning"
+    | "Contradicted";
+  tone: "awaiting" | "demonstrated" | "needs_reasoning" | "contradicted";
+} {
+  if (tutorState?.demonstratedCheckpoints.includes(cpId)) {
+    return { label: "Demonstrated", tone: "demonstrated" };
+  }
+  if (!tutorState || tutorState.turnCount === 0) {
+    return { label: "Awaiting evidence", tone: "awaiting" };
+  }
+  const obs = tutorState.observedMisconceptions;
+  const contradicted =
+    obs.includes("unresolved_contradictory_reasoning") ||
+    (cpId === "initial_bounds" &&
+      obs.includes("incorrect_initial_boundaries")) ||
+    (cpId === "mid_trace" &&
+      (obs.includes("incorrect_midpoint_calculation") ||
+        obs.includes("linear_search_confusion"))) ||
+    (cpId === "boundary_updates" &&
+      (obs.includes("incorrect_boundary_update") ||
+        obs.includes("incorrect_search_direction")));
+
+  if (contradicted) {
+    return { label: "Contradicted", tone: "contradicted" };
+  }
+  return { label: "Needs further reasoning", tone: "needs_reasoning" };
 }
 
 function subscribeSystemPrefersLight(cb: () => void): () => void {
@@ -141,7 +190,17 @@ export function MidwayWorkspace() {
   const [isReplayView, setIsReplayView] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const [isReplaying, setIsReplaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<0.75 | 1 | 1.5>(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2>(1);
+  const [composerMode, setComposerMode] = useState<"free" | "structured">(
+    "free"
+  );
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [respondingPulse, setRespondingPulse] = useState(false);
+  const [learnerDraft, setLearnerDraft] = useState<LearnerArrayDraft>({
+    low: null,
+    mid: null,
+    high: null,
+  });
 
   // Preferences & Theme via useSyncExternalStore (zero hydration mismatch)
   const prefsRaw = useSyncExternalStore(
@@ -182,36 +241,39 @@ export function MidwayWorkspace() {
     }
   }, []);
 
-  // Voice & Fullscreen state
-  const [isListening, setIsListening] = useState(false);
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  // Voice, Fullscreen, and Refs
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
   const arraySectionRef = useRef<HTMLElement | null>(null);
+  const inputValueRef = useRef(inputValue);
+  const stopTtsRef = useRef<() => void>(() => {});
+  const cancelDictationRef = useRef<() => void>(() => {});
+  const respondingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeRunIdRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
 
-  const stopSpeechOutput = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    setSpeakingMsgId(null);
-  }, []);
+  const tts = useSpeechSynthesis({
+    language: preferences.language,
+    preferredVoiceURI: preferences.voiceURI,
+    rate: preferences.speechRate,
+    onBeforeSpeak: () => cancelDictationRef.current(),
+  });
 
-  const stopVoiceInput = useCallback((cancel = false) => {
-    if (speechRecRef.current) {
-      try {
-        if (cancel) speechRecRef.current.abort();
-        else speechRecRef.current.stop();
-      } catch {
-        // Ignore
-      }
-      speechRecRef.current = null;
-    }
-    setIsListening(false);
-  }, []);
+  const dictation = useSpeechDictation({
+    language: preferences.language,
+    getComposerText: () => inputValueRef.current,
+    setComposerText: setInputValue,
+    onBeforeStart: () => stopTtsRef.current(),
+  });
+
+  useEffect(() => {
+    inputValueRef.current = inputValue;
+  }, [inputValue]);
+
+  useEffect(() => {
+    stopTtsRef.current = tts.stop;
+    cancelDictationRef.current = dictation.cancelListening;
+  }, [tts.stop, dictation.cancelListening]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -225,25 +287,46 @@ export function MidwayWorkspace() {
     document.addEventListener("fullscreenchange", onFs);
     return () => {
       document.removeEventListener("fullscreenchange", onFs);
-      stopSpeechOutput();
-      stopVoiceInput(true);
+      if (respondingTimerRef.current) {
+        clearTimeout(respondingTimerRef.current);
+      }
+      stopTtsRef.current();
+      cancelDictationRef.current();
     };
-  }, [stopSpeechOutput, stopVoiceInput]);
+  }, []);
 
   const effectiveReducedMotion =
     systemReducedMotion || preferences.reducedMotionOverride === "reduce";
 
+  const triggerRespondingPulse = useCallback(() => {
+    if (respondingTimerRef.current) {
+      clearTimeout(respondingTimerRef.current);
+    }
+    setRespondingPulse(true);
+    respondingTimerRef.current = setTimeout(() => {
+      setRespondingPulse(false);
+      respondingTimerRef.current = null;
+    }, 1800);
+  }, []);
+
   const startNewRun = useCallback(async () => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    stopSpeechOutput();
-    stopVoiceInput(true);
+    tts.stop();
+    dictation.cancelListening();
+    if (respondingTimerRef.current) {
+      clearTimeout(respondingTimerRef.current);
+      respondingTimerRef.current = null;
+    }
+    setRespondingPulse(false);
     setIsStarting(true);
     setErrorMsg(null);
     setIsReplaying(false);
     setIsReplayView(false);
     setReplayIndex(0);
     setInputValue("");
+    setComposerMode("free");
+    setLearnerDraft({ low: null, mid: null, high: null });
     setPendingMessage(null);
     setDismissedHintMsgId(null);
 
@@ -272,7 +355,7 @@ export function MidwayWorkspace() {
       inFlightRef.current = false;
       setIsStarting(false);
     }
-  }, [stopSpeechOutput, stopVoiceInput]);
+  }, [tts, dictation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -341,7 +424,7 @@ export function MidwayWorkspace() {
       return;
     }
 
-    stopVoiceInput(false);
+    dictation.stopListening();
     const requestRunId = tutorState.runId;
     const submissionId = generateSubmissionId();
     const submittedText = inputValue;
@@ -377,7 +460,11 @@ export function MidwayWorkspace() {
       setTutorState(data.state);
       setSessionToken(data.sessionToken);
       setInputValue("");
+      setComposerMode("free");
       setDismissedHintMsgId(null);
+      if (!data.state.completed) {
+        triggerRespondingPulse();
+      }
       if (data.state.replayTrace && data.state.replayTrace.length > 0) {
         setReplayIndex(0);
       }
@@ -402,7 +489,7 @@ export function MidwayWorkspace() {
       return;
     }
 
-    stopVoiceInput(true);
+    dictation.cancelListening();
     const requestRunId = tutorState.runId;
     const submissionId = generateSubmissionId();
     inFlightRef.current = true;
@@ -447,95 +534,20 @@ export function MidwayWorkspace() {
     }
   };
 
-  const handleStartVoiceInput = () => {
-    if (isListening) {
-      stopVoiceInput(false);
-      return;
-    }
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setSpeechNotice(
-        "Voice dictation is not supported in this browser. Type your reasoning directly."
-      );
-      return;
-    }
-
-    setSpeechNotice(
-      "Using browser speech recognition (may use your browser provider's speech service). Audio is not stored or auto-submitted."
-    );
-
-    try {
-      const rec = new Ctor();
-      rec.lang =
-        preferences.language === "hi"
-          ? "hi-IN"
-          : preferences.language === "hinglish"
-            ? "en-IN"
-            : "en-US";
-      rec.interimResults = false;
-      rec.continuous = false;
-
-      rec.onresult = (ev) => {
-        const parts: string[] = [];
-        for (let i = 0; i < ev.results.length; i++) {
-          const item = ev.results[i]?.[0]?.transcript;
-          if (item) parts.push(item);
-        }
-        const spoken = parts.join(" ").trim();
-        if (spoken) {
-          setInputValue((prev) => (prev ? `${prev.trim()} ${spoken}` : spoken));
-        }
-      };
-
-      rec.onerror = (ev) => {
-        setIsListening(false);
-        if (
-          ev.error === "not-allowed" ||
-          ev.error === "service-not-allowed"
-        ) {
-          setSpeechNotice(
-            "Microphone permission denied. Please type your reasoning."
-          );
-        } else {
-          setSpeechNotice(`Voice input stopped (${ev.error}).`);
-        }
-      };
-
-      rec.onend = () => {
-        setIsListening(false);
-        speechRecRef.current = null;
-      };
-
-      speechRecRef.current = rec;
-      rec.start();
-      setIsListening(true);
-    } catch {
-      setIsListening(false);
-      setSpeechNotice("Unable to start browser speech recognition.");
+  const handleToggleDictation = () => {
+    if (dictation.isListening) {
+      dictation.stopListening();
+    } else {
+      dictation.startListening();
     }
   };
 
   const handleToggleSpeak = (msgId: string, text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setSpeechNotice("Text-to-speech is unavailable in this browser.");
-      return;
+    if (tts.speakingMsgId === msgId) {
+      tts.stop();
+    } else {
+      tts.speak(msgId, text);
     }
-    if (speakingMsgId === msgId) {
-      stopSpeechOutput();
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang =
-      preferences.language === "hi"
-        ? "hi-IN"
-        : preferences.language === "hinglish"
-          ? "en-IN"
-          : "en-US";
-    utter.onend = () => setSpeakingMsgId(null);
-    utter.onerror = () => setSpeakingMsgId(null);
-    setSpeakingMsgId(msgId);
-    window.speechSynthesis.speak(utter);
   };
 
   const handleToggleFullscreen = async () => {
@@ -569,29 +581,131 @@ export function MidwayWorkspace() {
     .reverse()
     .find((m) => m.role === "tutor");
 
+  const mentorState: MentorInteractionState = isSubmitting
+    ? "processing"
+    : dictation.isListening
+      ? "listening"
+      : tts.speakingMsgId !== null && !tts.isPaused
+        ? "speaking"
+        : respondingPulse
+          ? "responding"
+          : tutorState?.completed
+            ? "completed"
+            : tutorState?.providerStatus === "fallback"
+              ? "provider_unavailable"
+              : "idle";
+
   const leftStageStatus = isSubmitting
     ? "EVALUATING REASONING"
-    : isReplayView
-      ? "WORKED SOLUTION REPLAY"
-      : tutorState?.completed
-        ? "SESSION COMPLETE"
-        : (tutorState?.hintsUsed ?? 0) > 0
-          ? `HINT ${tutorState?.hintsUsed}/${tutorState?.maxHints} ACTIVE`
-          : "SOCRATIC MODE";
+    : dictation.isListening
+      ? "LISTENING"
+      : tts.speakingMsgId !== null && !tts.isPaused
+        ? "SPEAKING"
+        : isReplayView
+          ? "WORKED SOLUTION REPLAY"
+          : tutorState?.completed
+            ? "SESSION COMPLETE"
+            : (tutorState?.hintsUsed ?? 0) > 0
+              ? `HINT ${tutorState?.hintsUsed}/${tutorState?.maxHints} ACTIVE`
+              : "SOCRATIC MODE";
 
   const evidenceCount = tutorState?.demonstratedCheckpoints.length ?? 0;
   const intelligenceStatus = isSubmitting
     ? "UPDATING CHECKPOINTS"
     : tutorState?.completed && evidenceCount === 5
       ? "5/5 EVIDENCE VERIFIED"
-      : evidenceCount > 0 || (tutorState?.turnCount ?? 0) > 0
-        ? "EVIDENCE IN PROGRESS"
-        : "AWAITING EVIDENCE";
+      : (tutorState?.turnCount ?? 0) === 0
+        ? "Awaiting your first attempt"
+        : evidenceCount > 0
+          ? "EVIDENCE IN PROGRESS"
+          : "NEEDS FURTHER REASONING";
 
-  const cycleThemeQuick = () => {
+  const cycleThemeQuick = useCallback(() => {
     const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
     updatePreferences({ ...preferences, theme: nextTheme });
-  };
+  }, [preferences, resolvedTheme, updatePreferences]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const commandActions: CommandPaletteAction[] = [
+    {
+      id: "new-run",
+      label: "Start New Run",
+      description: "Reset the session and array draft markers",
+      shortcut: "Action",
+      onSelect: () => void startNewRun(),
+    },
+    {
+      id: "toggle-composer-mode",
+      label:
+        composerMode === "free"
+          ? "Switch to Structured Trace Builder"
+          : "Switch to Free-Text Composer",
+      description: "Draft low, mid, and high steps or write prose",
+      disabled: Boolean(tutorState?.completed),
+      onSelect: () =>
+        setComposerMode((m) => (m === "free" ? "structured" : "free")),
+    },
+    {
+      id: "toggle-dictation",
+      label: dictation.isListening
+        ? "Stop Voice Dictation"
+        : "Start Voice Dictation",
+      description: "Browser speech-to-text into the composer",
+      disabled:
+        isStarting || isSubmitting || Boolean(tutorState?.completed),
+      onSelect: () => handleToggleDictation(),
+    },
+    {
+      id: "show-solution",
+      label: "Show Worked Solution",
+      description: "Reveal canonical trace and finish run",
+      disabled:
+        !tutorState ||
+        tutorState.completed ||
+        isSubmitting ||
+        isStarting,
+      onSelect: () => void handleRevealSolution(),
+    },
+    {
+      id: "toggle-replay",
+      label: isReplayView ? "Back to Summary" : "Replay Worked Solution",
+      description: "Step through low, mid, and high transitions",
+      disabled: !(
+        tutorState?.completed &&
+        tutorState.replayTrace &&
+        tutorState.replayTrace.length > 0
+      ),
+      onSelect: () => setIsReplayView((v) => !v),
+    },
+    {
+      id: "toggle-theme",
+      label:
+        resolvedTheme === "dark"
+          ? "Switch to Light Theme"
+          : "Switch to Dark Theme",
+      description: "Warm-paper light or dark studio",
+      onSelect: () => cycleThemeQuick(),
+    },
+    {
+      id: "open-settings",
+      label: "Open Workspace Preferences",
+      description: "Theme, language, graphics quality, voice & shortcuts",
+      onSelect: () => setSettingsOpen(true),
+    },
+  ];
+
+  const activeSpeechNotice = tts.unsupportedNotice ?? dictation.notice;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -670,8 +784,8 @@ export function MidwayWorkspace() {
               >
                 <MentorPointCloud
                   reducedMotion={effectiveReducedMotion}
-                  isEvaluating={isSubmitting}
-                  isCompleted={Boolean(tutorState?.completed)}
+                  mentorState={mentorState}
+                  micLevel={dictation.micLevel}
                   theme={resolvedTheme}
                   graphicsQuality={preferences.graphicsQuality}
                   onParticleCountChange={setActiveParticleCount}
@@ -744,6 +858,17 @@ export function MidwayWorkspace() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCommandPaletteOpen(true)}
+                  aria-label="Open command palette"
+                  title="Command Palette (Ctrl/Cmd + K)"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] px-2.5 font-mono-num text-[11px] text-[var(--mw-on-surface-muted)] transition-colors hover:bg-[var(--mw-surface-high)] hover:text-[var(--mw-on-surface)]"
+                >
+                  <Command className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>K</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={cycleThemeQuick}
@@ -869,6 +994,16 @@ export function MidwayWorkspace() {
                     ? (tutorState?.replayTrace?.at(-1)?.mid ?? null)
                     : null
                 }
+                activeTutoring={Boolean(
+                  tutorState && !tutorState.completed && !isReplayView
+                )}
+                draft={learnerDraft}
+                onChangeDraft={setLearnerDraft}
+                onInsertDraftToComposer={(summaryText) => {
+                  setInputValue((prev) =>
+                    prev.trim() ? `${prev.trim()} ${summaryText}` : summaryText
+                  );
+                }}
               />
 
               {!isReplayView && (
@@ -991,27 +1126,49 @@ export function MidwayWorkspace() {
                         </span>
                         <div className="flex items-center gap-2">
                           {preferences.voiceReadAloudEnabled && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleSpeak(
-                                  "opening",
-                                  "Explain how Binary Search locates 31 in this sorted array: state your initial low and high indices, every mid index and value, boundary updates, final target index, and number of middle elements inspected."
-                                )
-                              }
-                              aria-label={
-                                speakingMsgId === "opening"
-                                  ? "Stop reading opening question"
-                                  : "Read opening question aloud"
-                              }
-                              className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
-                            >
-                              {speakingMsgId === "opening" ? (
-                                <Square className="h-3.5 w-3.5" />
-                              ) : (
-                                <Volume2 className="h-3.5 w-3.5" />
+                            <div className="flex items-center gap-1.5">
+                              {tts.speakingMsgId === "opening" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    tts.isPaused ? tts.resume() : tts.pause()
+                                  }
+                                  aria-label={
+                                    tts.isPaused
+                                      ? "Resume reading opening question"
+                                      : "Pause reading opening question"
+                                  }
+                                  className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                >
+                                  {tts.isPaused ? (
+                                    <Play className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Pause className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
                               )}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleSpeak(
+                                    "opening",
+                                    "Explain how Binary Search locates 31 in this sorted array: state your initial low and high indices, every mid index and value, boundary updates, final target index, and number of middle elements inspected."
+                                  )
+                                }
+                                aria-label={
+                                  tts.speakingMsgId === "opening"
+                                    ? "Stop reading opening question"
+                                    : "Read opening question aloud"
+                                }
+                                className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                              >
+                                {tts.speakingMsgId === "opening" ? (
+                                  <Square className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
                           )}
                           <span className="font-mono-num text-xs text-[var(--mw-on-surface-muted)]">
                             STEP 1
@@ -1076,27 +1233,55 @@ export function MidwayWorkspace() {
                             />
                             <span className="flex-1 whitespace-pre-wrap text-[13px] leading-[19px]">
                               Progressive Hint {msg.hintLevel ?? 1}/
-                              {tutorState.maxHints}: {msg.content}
+                              {tutorState.maxHints}:{" "}
+                              {renderHighlightedSpeechText(
+                                msg.content,
+                                tts.wordRange,
+                                tts.speakingMsgId,
+                                msg.id
+                              )}
                             </span>
                             {preferences.voiceReadAloudEnabled && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleToggleSpeak(msg.id, msg.content)
-                                }
-                                aria-label={
-                                  speakingMsgId === msg.id
-                                    ? "Stop reading hint"
-                                    : "Read hint aloud"
-                                }
-                                className="shrink-0 cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
-                              >
-                                {speakingMsgId === msg.id ? (
-                                  <Square className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Volume2 className="h-3.5 w-3.5" />
+                              <div className="flex shrink-0 items-center gap-1">
+                                {tts.speakingMsgId === msg.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      tts.isPaused ? tts.resume() : tts.pause()
+                                    }
+                                    aria-label={
+                                      tts.isPaused
+                                        ? "Resume reading hint"
+                                        : "Pause reading hint"
+                                    }
+                                    className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
+                                  >
+                                    {tts.isPaused ? (
+                                      <Play className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Pause className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
                                 )}
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSpeak(msg.id, msg.content)
+                                  }
+                                  aria-label={
+                                    tts.speakingMsgId === msg.id
+                                      ? "Stop reading hint"
+                                      : "Read hint aloud"
+                                  }
+                                  className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
+                                >
+                                  {tts.speakingMsgId === msg.id ? (
+                                    <Square className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Volume2 className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </div>
                             )}
                             <button
                               type="button"
@@ -1131,29 +1316,58 @@ export function MidwayWorkspace() {
                                 </span>
                               )}
                               {preferences.voiceReadAloudEnabled && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleToggleSpeak(msg.id, msg.content)
-                                  }
-                                  aria-label={
-                                    speakingMsgId === msg.id
-                                      ? "Stop reading mentor message"
-                                      : "Read mentor message aloud"
-                                  }
-                                  className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
-                                >
-                                  {speakingMsgId === msg.id ? (
-                                    <Square className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Volume2 className="h-3.5 w-3.5" />
+                                <div className="flex items-center gap-1.5">
+                                  {tts.speakingMsgId === msg.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        tts.isPaused
+                                          ? tts.resume()
+                                          : tts.pause()
+                                      }
+                                      aria-label={
+                                        tts.isPaused
+                                          ? "Resume reading mentor message"
+                                          : "Pause reading mentor message"
+                                      }
+                                      className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                    >
+                                      {tts.isPaused ? (
+                                        <Play className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <Pause className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
                                   )}
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleSpeak(msg.id, msg.content)
+                                    }
+                                    aria-label={
+                                      tts.speakingMsgId === msg.id
+                                        ? "Stop reading mentor message"
+                                        : "Read mentor message aloud"
+                                    }
+                                    className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                  >
+                                    {tts.speakingMsgId === msg.id ? (
+                                      <Square className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Volume2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </div>
                           <p className="whitespace-pre-wrap text-[14px] leading-[21px] text-[var(--mw-on-surface)]">
-                            {msg.content}
+                            {renderHighlightedSpeechText(
+                              msg.content,
+                              tts.wordRange,
+                              tts.speakingMsgId,
+                              msg.id
+                            )}
                           </p>
                         </div>
                       );
@@ -1210,15 +1424,17 @@ export function MidwayWorkspace() {
                   </div>
                 )}
 
-                {speechNotice && (
+                {activeSpeechNotice && (
                   <div
                     role="status"
                     className="flex items-center justify-between gap-2 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] px-3 py-2 text-xs text-[var(--mw-on-surface-muted)]"
                   >
-                    <span>{speechNotice}</span>
+                    <span>{activeSpeechNotice}</span>
                     <button
                       type="button"
-                      onClick={() => setSpeechNotice(null)}
+                      onClick={() => {
+                        dictation.dismissNotice();
+                      }}
                       aria-label="Dismiss voice notice"
                       className="cursor-pointer hover:text-[var(--mw-on-surface)]"
                     >
@@ -1231,122 +1447,216 @@ export function MidwayWorkspace() {
                   {lastTutorMessage ? lastTutorMessage.content : ""}
                 </div>
 
-                {/* Written Reasoning Form */}
-                <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-[var(--mw-on-surface-variant)]">
-                        {(tutorState?.turnCount ?? 0) > 0
-                          ? "Revise or continue your reasoning"
-                          : "Written reasoning"}
-                      </span>
-                      {isListening && (
-                        <span className="font-mono-num flex items-center gap-1.5 text-[11px] text-[var(--mw-secondary)]">
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--mw-secondary)]" />
-                          Listening...
-                        </span>
-                      )}
-                    </div>
-                    <textarea
-                      aria-label="Your Binary Search explanation"
-                      rows={3}
-                      value={inputValue}
-                      onChange={(e) => setInputValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (
-                          (e.key === "Enter" && !e.shiftKey) ||
-                          (e.key === "Enter" && (e.metaKey || e.ctrlKey))
-                        ) {
-                          e.preventDefault();
-                          void handleSubmit();
-                        }
-                      }}
-                      disabled={
-                        isStarting ||
-                        isSubmitting ||
-                        Boolean(tutorState?.completed)
-                      }
-                      placeholder="Explain your initial low/high bounds, each midpoint index and value, boundary updates, final index, and middle elements inspected..."
-                      className="w-full resize-none rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-4 py-2.5 text-[14px] leading-[21px] text-[var(--mw-on-surface)] placeholder:text-[var(--mw-on-surface-muted)]/80 focus:border-[var(--mw-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                    <span className="text-[12px] text-[var(--mw-on-surface-muted)]">
-                      Do not enter personal information. Press Enter or
-                      Ctrl/Cmd+Enter to submit.
-                    </span>
-                  </label>
+                {/* Composer Mode Tabs */}
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className="inline-flex rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-0.5 text-[11px]"
+                    role="tablist"
+                    aria-label="Composer input mode"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composerMode === "free"}
+                      onClick={() => setComposerMode("free")}
+                      className={`cursor-pointer rounded px-2.5 py-1 font-medium transition-colors ${
+                        composerMode === "free"
+                          ? "bg-[var(--mw-surface-high)] text-[var(--mw-on-surface)]"
+                          : "text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                      }`}
+                    >
+                      Free-Text
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composerMode === "structured"}
+                      onClick={() => setComposerMode("structured")}
+                      className={`cursor-pointer rounded px-2.5 py-1 font-medium transition-colors ${
+                        composerMode === "structured"
+                          ? "bg-[var(--mw-surface-high)] text-[var(--mw-on-surface)]"
+                          : "text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                      }`}
+                    >
+                      Trace Builder
+                    </button>
+                  </div>
+                  <span className="font-mono-num hidden text-[11px] text-[var(--mw-on-surface-muted)] sm:inline">
+                    Ctrl/Cmd+K · Commands
+                  </span>
+                </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleStartVoiceInput}
+                {composerMode === "structured" ? (
+                  <StructuredTraceBuilder
+                    disabled={
+                      isStarting ||
+                      isSubmitting ||
+                      Boolean(tutorState?.completed)
+                    }
+                    onApplyToComposer={(generatedText) => {
+                      setInputValue((prev) =>
+                        prev.trim()
+                          ? `${prev.trim()}\n\n${generatedText}`
+                          : generatedText
+                      );
+                      setComposerMode("free");
+                    }}
+                  />
+                ) : (
+                  /* Written Reasoning Form */
+                  <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
+                    <label className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-[var(--mw-on-surface-variant)]">
+                          {(tutorState?.turnCount ?? 0) > 0
+                            ? "Revise or continue your reasoning"
+                            : "Written reasoning"}
+                        </span>
+                        {dictation.isListening && (
+                          <span className="font-mono-num flex items-center gap-2 text-[11px] text-[var(--mw-secondary)]">
+                            <span className="inline-flex items-end gap-0.5" aria-hidden="true">
+                              {[0.35, 0.7, 1, 0.65, 0.4].map((scale, i) => (
+                                <span
+                                  key={i}
+                                  className="w-0.5 rounded-full bg-[var(--mw-secondary)] transition-all"
+                                  style={{
+                                    height: `${Math.round(
+                                      4 + Math.max(0.15, dictation.micLevel ?? 0) * 10 * scale
+                                    )}px`,
+                                  }}
+                                />
+                              ))}
+                            </span>
+                            <span>
+                              {dictation.status === "stopping"
+                                ? "Stopping..."
+                                : `Listening · ${Math.floor(
+                                    dictation.elapsedSeconds / 60
+                                  )}:${String(
+                                    dictation.elapsedSeconds % 60
+                                  ).padStart(2, "0")}`}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      {dictation.interimPreview && (
+                        <div className="rounded border border-dashed border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-3 py-1.5 text-xs italic text-[var(--mw-on-surface-muted)]">
+                          Live transcript: {dictation.interimPreview}
+                        </div>
+                      )}
+                      <textarea
+                        aria-label="Your Binary Search explanation"
+                        rows={3}
+                        value={inputValue}
+                        onChange={(e) => setInputValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                            e.preventDefault();
+                            void handleSubmit();
+                          }
+                        }}
                         disabled={
                           isStarting ||
                           isSubmitting ||
                           Boolean(tutorState?.completed)
                         }
-                        aria-label={
-                          isListening ? "Stop voice dictation" : "Dictate reasoning"
-                        }
-                        title="Dictate into composer (does not auto-submit)"
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                          isListening
-                            ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] text-[var(--mw-on-secondary-container)]"
-                            : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-variant)] hover:bg-[var(--mw-surface-high)]"
-                        }`}
-                      >
-                        {isListening ? (
-                          <>
-                            <MicOff className="h-3.5 w-3.5" />
-                            Stop Mic
-                          </>
-                        ) : (
-                          <>
-                            <Mic className="h-3.5 w-3.5" />
-                            Dictate
-                          </>
-                        )}
-                      </button>
+                        placeholder="Explain your initial low/high bounds, each midpoint index and value, boundary updates, final index, and middle elements inspected..."
+                        className="w-full resize-none rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-4 py-2.5 text-[14px] leading-[21px] text-[var(--mw-on-surface)] placeholder:text-[var(--mw-on-surface-muted)]/80 focus:border-[var(--mw-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      />
+                      <span className="text-[12px] text-[var(--mw-on-surface-muted)]">
+                        Do not enter personal information. Press Ctrl/Cmd+Enter
+                        to submit · Enter inserts a new line.
+                      </span>
+                    </label>
 
-                      {isListening && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => stopVoiceInput(true)}
-                          className="cursor-pointer rounded border border-[var(--mw-outline-variant)] px-2.5 py-1.5 text-xs text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                          onClick={handleToggleDictation}
+                          disabled={
+                            isStarting ||
+                            isSubmitting ||
+                            Boolean(tutorState?.completed)
+                          }
+                          aria-label={
+                            dictation.isListening
+                              ? "Stop voice dictation"
+                              : "Dictate reasoning"
+                          }
+                          title="Dictate into composer (does not auto-submit)"
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                            dictation.isListening
+                              ? "border-[var(--mw-secondary)] bg-[var(--mw-secondary-container)] text-[var(--mw-on-secondary-container)]"
+                              : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-variant)] hover:bg-[var(--mw-surface-high)]"
+                          }`}
                         >
-                          Cancel
+                          {dictation.isListening ? (
+                            <>
+                              <MicOff className="h-3.5 w-3.5" />
+                              Stop Mic
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              Dictate
+                            </>
+                          )}
                         </button>
-                      )}
-                    </div>
 
-                    <div className="flex flex-1 items-center justify-end gap-2 lg:flex-initial">
-                      <button
-                        type="button"
-                        onClick={handleRevealSolution}
-                        disabled={
-                          isStarting ||
-                          isSubmitting ||
-                          Boolean(tutorState?.completed)
-                        }
-                        className="inline-flex items-center justify-center rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-4 py-2 text-[14px] font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)] disabled:cursor-not-allowed disabled:opacity-40 lg:hidden"
-                      >
-                        Show Solution
-                      </button>
+                        {dictation.isListening && (
+                          <button
+                            type="button"
+                            onClick={dictation.cancelListening}
+                            className="cursor-pointer rounded border border-[var(--mw-outline-variant)] px-2.5 py-1.5 text-xs text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                          >
+                            Cancel
+                          </button>
+                        )}
 
-                      <button
-                        type="submit"
-                        disabled={
-                          isStarting ||
-                          isSubmitting ||
-                          Boolean(tutorState?.completed)
-                        }
-                        className="inline-flex cursor-pointer items-center justify-center rounded border border-[var(--mw-primary)] bg-[var(--mw-primary)] px-6 py-2 text-[14px] font-medium text-[var(--mw-on-primary)] transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--mw-outline-variant)] disabled:bg-[var(--mw-surface-container)] disabled:text-[var(--mw-on-surface-muted)]"
-                      >
-                        Submit Reasoning
-                      </button>
+                        {dictation.canUndo && (
+                          <button
+                            type="button"
+                            onClick={dictation.undoLastInsertion}
+                            aria-label="Undo last dictation insertion"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--mw-outline-variant)] px-2.5 py-1.5 text-xs text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            Undo Dictation
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-1 items-center justify-end gap-2 lg:flex-initial">
+                        <button
+                          type="button"
+                          onClick={handleRevealSolution}
+                          disabled={
+                            isStarting ||
+                            isSubmitting ||
+                            Boolean(tutorState?.completed)
+                          }
+                          className="inline-flex items-center justify-center rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-4 py-2 text-[14px] font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)] disabled:cursor-not-allowed disabled:opacity-40 lg:hidden"
+                        >
+                          Show Solution
+                        </button>
+
+                        <button
+                          type="submit"
+                          disabled={
+                            isStarting ||
+                            isSubmitting ||
+                            Boolean(tutorState?.completed)
+                          }
+                          className="inline-flex cursor-pointer items-center justify-center rounded border border-[var(--mw-primary)] bg-[var(--mw-primary)] px-6 py-2 text-[14px] font-medium text-[var(--mw-on-primary)] transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--mw-outline-variant)] disabled:bg-[var(--mw-surface-container)] disabled:text-[var(--mw-on-surface-muted)]"
+                        >
+                          Submit Reasoning
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </form>
+                  </form>
+                )}
               </section>
             )}
 
@@ -1388,25 +1698,25 @@ export function MidwayWorkspace() {
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {CHECKPOINT_DISPLAY.map((cp, idx) => {
-                    const verified =
-                      tutorState?.demonstratedCheckpoints.includes(cp.id) ??
-                      false;
+                    const status = getCheckpointDisplayStatus(cp.id, tutorState);
+                    const tileStyle =
+                      status.tone === "demonstrated"
+                        ? "border-[var(--mw-primary)] bg-[var(--mw-primary-container)] text-[var(--mw-on-primary-container)]"
+                        : status.tone === "contradicted"
+                          ? "border-[var(--mw-outline)] bg-[var(--mw-error-bg)] text-[var(--mw-error-fg)]"
+                          : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]";
                     return (
                       <div
                         key={cp.id}
                         className={`flex flex-col gap-0.5 rounded border px-2.5 py-2 ${
                           idx === 4 ? "col-span-2 sm:col-span-1" : ""
-                        } ${
-                          verified
-                            ? "border-[var(--mw-primary)] bg-[var(--mw-primary-container)] text-[var(--mw-on-primary-container)]"
-                            : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]"
-                        }`}
+                        } ${tileStyle}`}
                       >
                         <span className="text-[12px] leading-[16px]">
                           {cp.label}
                         </span>
                         <span className="font-mono-num text-[11px] font-medium">
-                          {verified ? "Verified" : "—"}
+                          {status.label}
                         </span>
                       </div>
                     );
@@ -1414,23 +1724,48 @@ export function MidwayWorkspace() {
                 </div>
 
                 {!tutorState?.completed && (
-                  <div className="flex items-start gap-2 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-3.5 py-2">
-                    <SearchCheck
-                      className={`mt-0.5 h-4 w-4 shrink-0 ${
-                        (tutorState?.observedMisconceptions.length ?? 0) > 0
-                          ? "text-[var(--mw-on-surface)]"
-                          : "text-[var(--mw-on-surface-muted)]"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="text-[13px] leading-[18px] text-[var(--mw-on-surface-muted)]">
-                      {tutorState &&
-                      tutorState.observedMisconceptions.length > 0
-                        ? `Reasoning Gap Detected: ${tutorState.observedMisconceptions
-                            .map((m) => MISCONCEPTION_LABELS[m])
-                            .join(", ")}.`
-                        : "Misconception monitor: No reasoning gaps detected yet."}
-                    </span>
+                  <div className="flex flex-col gap-1.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-3.5 py-2">
+                    <div className="flex items-start gap-2">
+                      <SearchCheck
+                        className={`mt-0.5 h-4 w-4 shrink-0 ${
+                          (tutorState?.observedMisconceptions.length ?? 0) > 0
+                            ? "text-[var(--mw-on-surface)]"
+                            : "text-[var(--mw-on-surface-muted)]"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[13px] leading-[18px] text-[var(--mw-on-surface-muted)]">
+                        {!tutorState || tutorState.turnCount === 0
+                          ? "Misconception monitor: Awaiting your first attempt."
+                          : tutorState.observedMisconceptions.length > 0
+                            ? `Unresolved reasoning gaps: ${tutorState.observedMisconceptions
+                                .map((m) => MISCONCEPTION_LABELS[m])
+                                .join(", ")}.`
+                            : "Misconception monitor: No unresolved reasoning gaps."}
+                      </span>
+                    </div>
+                    {tutorState &&
+                      (tutorState.observedMisconceptions.length > 0 ||
+                        (tutorState.correctedMisconceptions?.length ?? 0) > 0) && (
+                        <div className="flex flex-wrap gap-1.5 pl-6">
+                          {(tutorState.correctedMisconceptions ?? []).map((m) => (
+                            <span
+                              key={`corrected-${m}`}
+                              className="rounded border border-[var(--mw-primary)] bg-[var(--mw-primary-container)] px-2 py-0.5 text-[11px] font-medium text-[var(--mw-on-primary-container)]"
+                            >
+                              Corrected: {MISCONCEPTION_LABELS[m]}
+                            </span>
+                          ))}
+                          {tutorState.observedMisconceptions.map((m) => (
+                            <span
+                              key={`unresolved-${m}`}
+                              className="rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-2 py-0.5 text-[11px] font-medium text-[var(--mw-on-surface)]"
+                            >
+                              Unresolved: {MISCONCEPTION_LABELS[m]}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 )}
               </section>
@@ -1441,8 +1776,15 @@ export function MidwayWorkspace() {
         <SettingsModal
           open={settingsOpen}
           preferences={preferences}
+          voices={tts.voices}
           onUpdate={(next) => updatePreferences(next ?? DEFAULT_PREFERENCES)}
           onClose={() => setSettingsOpen(false)}
+        />
+
+        <CommandPalette
+          open={commandPaletteOpen}
+          actions={commandActions}
+          onClose={() => setCommandPaletteOpen(false)}
         />
       </div>
     </MotionConfig>

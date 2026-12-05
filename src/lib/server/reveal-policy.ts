@@ -27,6 +27,7 @@ export interface ServerSessionState {
   messages: ChatMessage[];
   demonstratedCheckpoints: CheckpointId[];
   observedMisconceptions: MisconceptionCategory[];
+  everObservedMisconceptions?: MisconceptionCategory[];
   visualHintAid: VisualHintAid | null;
   summary: UnderstandingSummary | null;
   processedSubmissionIds: string[];
@@ -116,6 +117,11 @@ export function toPublicState(
       session.summary !== null &&
       session.summary.label !== "Getting Started");
 
+  const everObserved = session.everObservedMisconceptions ?? session.observedMisconceptions;
+  const correctedMisconceptions = session.solutionRevealed
+    ? []
+    : everObserved.filter((m) => !session.observedMisconceptions.includes(m));
+
   return {
     runId: session.runId,
     turnCount: session.turnCount,
@@ -129,6 +135,7 @@ export function toPublicState(
     messages: session.messages,
     demonstratedCheckpoints: session.demonstratedCheckpoints,
     observedMisconceptions: session.observedMisconceptions,
+    correctedMisconceptions,
     visualHintAid: session.completed ? null : session.visualHintAid,
     summary: session.summary,
     replayTrace: canRevealTrace ? [...CANONICAL_TRACE] : null,

@@ -8,12 +8,16 @@ export type GraphicsQualityPreference =
   | "low"
   | "2d";
 
+export type SpeechRatePreference = 0.85 | 1 | 1.25;
+
 export interface MidwayPreferences {
   theme: ThemePreference;
   language: LanguagePreference;
   graphicsQuality: GraphicsQualityPreference;
   reducedMotionOverride: "system" | "reduce";
   voiceReadAloudEnabled: boolean;
+  voiceURI: string;
+  speechRate: SpeechRatePreference;
 }
 
 export const DEFAULT_PREFERENCES: MidwayPreferences = {
@@ -22,6 +26,8 @@ export const DEFAULT_PREFERENCES: MidwayPreferences = {
   graphicsQuality: "auto",
   reducedMotionOverride: "system",
   voiceReadAloudEnabled: true,
+  voiceURI: "",
+  speechRate: 1,
 };
 
 const PREFS_STORAGE_KEY = "midway-preferences-v1";
@@ -65,6 +71,16 @@ export function parsePreferencesSnapshot(raw: string | null): MidwayPreferences 
         typeof parsed.voiceReadAloudEnabled === "boolean"
           ? parsed.voiceReadAloudEnabled
           : DEFAULT_PREFERENCES.voiceReadAloudEnabled,
+      voiceURI:
+        typeof parsed.voiceURI === "string"
+          ? parsed.voiceURI
+          : DEFAULT_PREFERENCES.voiceURI,
+      speechRate:
+        parsed.speechRate === 0.85 ||
+        parsed.speechRate === 1 ||
+        parsed.speechRate === 1.25
+          ? parsed.speechRate
+          : DEFAULT_PREFERENCES.speechRate,
     };
   } catch {
     return DEFAULT_PREFERENCES;
