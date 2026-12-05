@@ -1,16 +1,17 @@
 # Requirements Traceability Matrix (RTM)
 
-| ID | Requirement | Module / Verification |
-|---|---|---|
-| REQ-01 | Official Concept Card (`[3,8,12,17,23,31,38,42,56]`, target `31`, 5 explanation checkpoints) | `concept-card.ts`, `reference-solution.ts` |
-| REQ-02 | Max 3 turns, max 2 hints, max 1 clarification (Turn 1 only); clarification limits hints to 1 | `state-machine.ts` + Vitest |
-| REQ-03 | Every submitted message (empty, off-topic, injection, solution request) consumes 1 turn; network retry deduplicated | `state-machine.ts`, `session-token.ts` + Vitest |
-| REQ-04 | Turn 3 invalid/off-topic/incomplete enforces final-turn completion + canonical reveal; no Turn 4 / Hint 3 / Clarification 2 | `state-machine.ts` + Vitest |
-| REQ-05 | Show Solution control + standalone natural-language solution request reveals canonical solution & ends run; injections cannot bypass | `state-machine.ts`, `reveal-policy.ts` + Vitest |
-| REQ-06 | Server-side Gemini Flash (`GEMINI_MODEL`) with separated prompt layers & Zod structured output; 1 bounded repair; labeled fallback on provider failure | `gemini-adapter.ts`, `tutor-prompt.ts` + Vitest |
-| REQ-07 | Central reveal policy: no canonical trace/index/inspection count in client bundle or pre-reveal responses/3D | `reveal-policy.ts` + Vitest + bundle check |
-| REQ-08 | Misconception intelligence (12 categories) & targeted Socratic hints | `tutor-schemas.ts`, `gemini-adapter.ts` + Vitest |
-| REQ-09 | Deterministic understanding labels (`Demonstrated Understanding`, `Developing`, `Getting Started`) + 1 next-step | `state-machine.ts` + Vitest |
-| REQ-10 | Start New Run full reset + stale `runId` rejection + single-flight submission | `session-token.ts`, UI + Vitest/Playwright |
-| REQ-11 | Three.js 9-block lab + neutral pre-reveal state + post-run replay + WebGL fallback + reduced motion | `LabCanvas.tsx`, `ArrayFallback2D.tsx` + Playwright |
-| REQ-12 | Premium Midnight Navy (`#080D17`) UI, responsive desktop/mobile, keyboard accessible, no auth/login/secrets | `page.tsx`, `globals.css` + Playwright |
+| ID | Requirement | Implementation Location | Verification Method | Test / Evidence | Actual Status |
+|---|---|---|---|---|---|
+| REQ-01 | Official Concept Card (`[3,8,12,17,23,31,38,42,56]`, target `31`, 5 explanation checkpoints) | `src/lib/concept-card.ts`, `src/lib/server/reference-solution.ts` | Unit + E2E + Live API | `tutor-engine.test.ts` #1, `midway.spec.ts` #1–2 | IMPLEMENTED & VERIFIED |
+| REQ-02 | Max 3 turns, max 2 hints, max 1 clarification (Turn 1 only); clarification limits hints to 1 | `src/lib/server/state-machine.ts` | Unit tests | `tutor-engine.test.ts` #3, #8, #19 | IMPLEMENTED & VERIFIED |
+| REQ-03 | Every submitted message consumes 1 turn; network retry deduplicated | `src/lib/server/state-machine.ts`, `src/lib/server/session-token.ts` | Unit + E2E | `tutor-engine.test.ts` #5, #6, #9, #14; `midway.spec.ts` #5 | IMPLEMENTED & VERIFIED |
+| REQ-04 | Turn 3 invalid/incomplete enforces final-turn completion + canonical reveal; no Turn 4 / Hint 3 | `src/lib/server/state-machine.ts` | Unit + E2E | `tutor-engine.test.ts` #3, #9, #19; `midway.spec.ts` #5 | IMPLEMENTED & VERIFIED |
+| REQ-05 | Show Solution control + standalone solution request reveals solution & ends run; injections blocked | `src/lib/server/state-machine.ts`, `src/lib/server/fallback-evaluator.ts` | Unit + E2E + Live API | `tutor-engine.test.ts` #4, #6, #13; `midway.spec.ts` #4; live `LIVE_SOLUTION_REQ` | IMPLEMENTED & VERIFIED |
+| REQ-06 | Server-side Gemini Flash (`gemini-3.5-flash-lite`) with separated prompt, `responseJsonSchema`, Zod, 1 repair, labeled fallback | `src/lib/server/gemini-adapter.ts`, `src/lib/server/tutor-prompt.ts` | Unit + Live API | `tutor-engine.test.ts` #12, #17, #20; 9 live `/api/tutor` calls | IMPLEMENTED & VERIFIED |
+| REQ-07 | Central reveal policy: no canonical trace/index/count in client bundle or pre-reveal responses | `src/lib/server/reveal-policy.ts` | Unit + Bundle scan | `tutor-engine.test.ts` #11, #16; `.next/static/` `grep` clean | IMPLEMENTED & VERIFIED |
+| REQ-08 | Misconception intelligence (13 categories, incl. `off_by_one_error`) & multi-turn correction clearing | `src/lib/tutor-schemas.ts`, `src/lib/server/state-machine.ts` | Unit + Live API | `tutor-engine.test.ts` #2, #15; live `3_LINEAR_H1`, `4_BAD_BOUND_H2` | IMPLEMENTED & VERIFIED |
+| REQ-09 | Deterministic labels (`Demonstrated Understanding`, `Developing`, `Getting Started`) + 1 next step | `src/lib/server/state-machine.ts` | Unit + E2E + Live API | `tutor-engine.test.ts` #1, #2, #8, #16; `midway.spec.ts` #2–4 | IMPLEMENTED & VERIFIED |
+| REQ-10 | Start New Run full reset + stale `runId` rejection + concurrency lock | `src/lib/server/session-token.ts`, `src/components/lab/MidwayWorkspace.tsx` | Unit + E2E | `tutor-engine.test.ts` #16, #20; `midway.spec.ts` #4 | IMPLEMENTED & VERIFIED |
+| REQ-11 | 3D Mentor + Array visualization + post-run replay + WebGL fallback + reduced motion | `src/components/lab/MentorPointCloud.tsx`, `ArrayFallback2D.tsx`, `ReplayControls.tsx` | E2E + Screenshots | `midway.spec.ts` #2, #6, #7, #8 | IMPLEMENTED & VERIFIED |
+| REQ-12 | Multilingual tutoring (English, Hindi, Hinglish) preserving limits & injection guards | `src/lib/server/tutor-prompt.ts`, `src/lib/server/fallback-evaluator.ts` | Unit + Live API | `tutor-engine.test.ts` #18; live `LIVE_HINGLISH_HINT`, `LIVE_HINGLISH_INJ` | IMPLEMENTED & VERIFIED |
+| REQ-13 | Public free-tier deployment (Vercel) | `.env.example`, `README.md` | Live browser check | Pending Vercel import/env configuration | BLOCKED (awaiting Vercel deploy) |

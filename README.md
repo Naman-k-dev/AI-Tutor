@@ -9,7 +9,7 @@ MIDWAY is an interactive, Socratic Binary Search learning laboratory built for t
 A generic chatbot accepts free-form prompts and immediately gives away answers when asked—or when nudged with prompt injections. MIDWAY separates **AI reasoning** from **application-enforced tutoring policy**:
 
 1. **Strict Socratic State Machine**: Enforces a maximum of 3 learner turns, at most 2 progressive hints, and at most 1 neutral clarification (permitted only on Turn 1; if used, hints cap at 1).
-2. **Evidence-Based Misconception Detection**: Evaluates learner explanations against 5 required Binary Search checkpoints and 12 misconception categories (e.g., linear search confusion, wrong initial bounds, index-vs-value confusion, wrong search direction).
+2. **Evidence-Based Misconception Detection**: Evaluates learner explanations (in English, Hindi, or Hinglish) against 5 required Binary Search checkpoints and 13 misconception categories (including linear search confusion, wrong initial bounds, index-vs-value confusion, off-by-one errors, and wrong search direction).
 3. **Central Answer-Leakage Protection**: The canonical trace, final index (`5`), and middle-element inspection count (`3`) never enter the client bundle or pre-reveal responses. Model hints are validated against stage-specific leak patterns with at most one bounded repair attempt.
 4. **Interactive 3D Laboratory & Post-Run Replay**: Nine procedural Three.js blocks remain neutral during active tutoring (no spoilers) and animate the exact search-range elimination, `low`/`high`/`mid` pointers, and inspected count only after completion or authorized reveal.
 
@@ -66,9 +66,9 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
 ```bash
 npm run lint       # ESLint (0 errors)
 npm run typecheck  # tsc --noEmit (0 errors)
-npm test           # Vitest unit suite (17/17 passing)
+npm test           # Vitest unit suite (20/20 passing)
 npm run build      # Next.js production build
-npm run test:e2e   # Playwright browser suite (6/6 passing)
+npm run test:e2e   # Playwright browser suite (8/8 passing)
 ```
 
 ## Deployment (Vercel Free Tier)

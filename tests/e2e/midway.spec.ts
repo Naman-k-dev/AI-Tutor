@@ -136,4 +136,44 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     ).toBeVisible();
     await context.close();
   });
+
+  test("7. Keyboard Enter submission + full 3-step replay verification", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const input = page.getByLabel("Your Binary Search explanation");
+    await input.focus();
+    await input.fill(CORRECT_FULL_TRACE);
+    await input.press("Enter");
+
+    await expect(page.getByTestId("understanding-label")).toHaveText(
+      "Demonstrated Understanding"
+    );
+    await expect(page.getByText("Step 1 / 3")).toBeVisible();
+    await page.getByRole("button", { name: "Next replay step" }).click();
+    await expect(page.getByText("Step 2 / 3")).toBeVisible();
+    await page.getByRole("button", { name: "Next replay step" }).click();
+    await expect(page.getByText("Step 3 / 3")).toBeVisible();
+    await expect(page.getByText("FOUND", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toContainText("Turn 1 / 3");
+  });
+
+  test("8. WebGL unavailable falls back cleanly without errors", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = (() =>
+        null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/");
+    await expect(
+      page.getByText("MIDWAY AI Mentor (2D Fallback Mode)")
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Binary Search Array Representation" })
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 });

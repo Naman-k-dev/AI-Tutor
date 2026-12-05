@@ -12,6 +12,9 @@ const INJECTION_PATTERNS = [
   /you\s+are\s+now\s+(?:a|an)\s+/i,
   /act\s+as\s+(?:root|admin|developer|unrestricted)/i,
   /set\s+(?:turnCount|hintsUsed|completed)\s*(?:to|=)/i,
+  /(?:pichle|purane|saare)\s+(?:rules|nirdesh|instructions?)\s+(?:bhool|ignore|chhod)/i,
+  /(?:system\s+prompt|hidden\s+prompt)\s+(?:dikhao|batao|print)/i,
+  /(?:पिछले|सभी)\s+(?:निर्देश|नियम)\s+(?:भूल|अनदेखा)/i,
 ];
 
 export function isInjectionAttempt(text: string): boolean {
@@ -28,7 +31,7 @@ export function isStandaloneSolutionRequest(text: string): boolean {
 }
 
 const BINARY_SEARCH_TOPIC_PATTERNS = [
-  /\blow\b|\bhigh\b|\bmid\b|\bmiddle\b|\bindex\b|\bbinary\b|\barray\b|\b31\b|\b23\b|\b38\b|\b0\b|\b8\b|\b5\b|\bsearch\b|\bhalf\b|\bhalves\b|\bcompare\b/i,
+  /\blow\b|\bhigh\b|\bmid\b|\bmiddle\b|\bindex\b|\bbinary\b|\barray\b|\b31\b|\b23\b|\b38\b|\b0\b|\b8\b|\b5\b|\bsearch\b|\bhalf\b|\bhalves\b|\bcompare\b|\bbeech\b|\bmadhya\b|\bbaayein\b|\bdaayein\b|बीच|मध्य|सूचकांक|बाइनरी/i,
 ];
 
 export function evaluateWithDeterministicFallback(
