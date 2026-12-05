@@ -157,6 +157,13 @@ export function evaluateWithDeterministicFallback(
   if (/\b23\s*>\s*31\b|\bmove\s+high\s+when\s+23\b|\bsearch\s+left\s+of\s+23\b/i.test(text)) {
     misconceptions.push("incorrect_search_direction");
   }
+  if (
+    /\b(?:wait\s+no|actually)\b/i.test(text) &&
+    /\bindex\s*(?:is|=)?\s*4\b/i.test(text) &&
+    /\bindex\s*(?:is|=)?\s*5\b/i.test(text)
+  ) {
+    misconceptions.push("unresolved_contradictory_reasoning");
+  }
 
   const hasInitialBounds =
     (/\b(?:low|l|left|start)\s*(?:=|is|:)?\s*0\b/i.test(combinedText) &&
