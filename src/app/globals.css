@@ -1,19 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  --bg-obsidian: #0f110d;
-  --surface-elevated: #20251d;
-  --text-primary: #f0e5c8;
-  --text-secondary: #9ba490;
-  --particle-sage: #c9d4b8;
-  --accent-technical: #7fa8a3;
-  --border-hairline: rgba(201, 212, 184, 0.14);
+  --stitch-surface: #0f110d;
+  --stitch-surface-low: #181d15;
+  --stitch-surface-container: #20251d;
+  --stitch-surface-high: #2d3229;
+  --stitch-on-surface: #f0e5c8;
+  --stitch-on-surface-variant: #c9d4b8;
+  --stitch-on-surface-muted: #a8ada1;
+  --stitch-primary: #c9d4b8;
+  --stitch-on-primary: #151e0c;
+  --stitch-primary-container: #2a3320;
+  --stitch-on-primary-container: #eaf5d8;
+  --stitch-secondary: #7fa8a3;
+  --stitch-secondary-container: #0a3633;
+  --stitch-on-secondary-container: #c0ebe5;
+  --stitch-outline: #5d6258;
+  --stitch-outline-variant: #2d3229;
 }
 
 html,
 body {
-  background-color: var(--bg-obsidian);
-  color: var(--text-primary);
+  background-color: var(--stitch-surface);
+  color: var(--stitch-on-surface);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -27,13 +36,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle film grain overlay */
 .film-grain-overlay {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-  opacity: 0.032;
+  opacity: 0.025;
 }
 
-/* Custom thin scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;

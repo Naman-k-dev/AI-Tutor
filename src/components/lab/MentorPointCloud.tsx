@@ -9,6 +9,7 @@ interface MentorPointCloudProps {
   reducedMotion: boolean;
   isEvaluating: boolean;
   isCompleted: boolean;
+  onParticleCountChange?: (count: number) => void;
 }
 
 class MentorWebGLErrorBoundary extends React.Component<
@@ -384,6 +385,7 @@ export function MentorPointCloud({
   reducedMotion,
   isEvaluating,
   isCompleted,
+  onParticleCountChange,
 }: MentorPointCloudProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglOk] = useState<boolean>(() => isWebGLAvailable());
@@ -393,6 +395,10 @@ export function MentorPointCloud({
   );
   const [isVisible, setIsVisible] = useState(true);
   const [isTabActive, setIsTabActive] = useState(true);
+
+  useEffect(() => {
+    onParticleCountChange?.(particleCount);
+  }, [particleCount, onParticleCountChange]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -475,17 +481,14 @@ export function MentorPointCloud({
         )}
 
         {(isEvaluating || isCompleted) && (
-          <div className="pointer-events-none absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#9BA490]">
+          <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5 text-[10px] text-[#A8ADA1]">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 isEvaluating
-                  ? "animate-pulse bg-[#F0E5C8]"
-                  : "bg-[#7FA8A3]"
+                  ? "animate-pulse bg-[#7FA8A3]"
+                  : "bg-[#A5CFC9]"
               }`}
             />
-            <span className="font-mono-num tracking-wider uppercase">
-              {isEvaluating ? "Evaluating reasoning" : "Run complete"}
-            </span>
           </div>
         )}
       </div>
