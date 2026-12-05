@@ -65,12 +65,37 @@ export function verifySessionToken(
   }
 }
 
-// Per-instance in-memory deduplication cache for network retries & rate limiting
+// Per-instance in-memory deduplication cache, concurrency lock, & rate limiting
 const submissionCache = new Map<
   string,
   { timestamp: number; response: unknown }
 >();
+const activeRunLocks = new Set<string>();
+const latestTurnByRunId = new Map<string, number>();
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+export function acquireRunLock(runId: string, tokenTurnCount: number): boolean {
+  if (activeRunLocks.has(runId)) {
+    return false;
+  }
+  const latestTurn = latestTurnByRunId.get(runId);
+  if (latestTurn !== undefined && tokenTurnCount < latestTurn) {
+    return false;
+  }
+  activeRunLocks.add(runId);
+  return true;
+}
+
+export function releaseRunLock(runId: string, newTurnCount?: number): void {
+  activeRunLocks.delete(runId);
+  if (newTurnCount !== undefined) {
+    if (latestTurnByRunId.size > 500) {
+      const firstKey = latestTurnByRunId.keys().next().value;
+      if (firstKey) latestTurnByRunId.delete(firstKey);
+    }
+    latestTurnByRunId.set(runId, newTurnCount);
+  }
+}
 
 export function getCachedSubmissionResponse(
   runId: string,

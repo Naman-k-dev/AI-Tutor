@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { evaluateLearnerTurn } from "@/lib/server/gemini-adapter";
 import { toPublicState } from "@/lib/server/reveal-policy";
 import {
+  acquireRunLock,
   cacheSubmissionResponse,
   checkRateLimit,
   getCachedSubmissionResponse,
+  releaseRunLock,
   signSessionToken,
   verifySessionToken,
 } from "@/lib/server/session-token";
@@ -104,54 +106,74 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (input.action === "reveal") {
-    const nextSession = applyRevealAction(session, input.submissionId);
-    const nextToken = signSessionToken(nextSession);
-    const payload = {
-      state: toPublicState(nextSession, hasKey ? "live" : "fallback"),
-      sessionToken: nextToken,
-    };
-    cacheSubmissionResponse(input.runId, input.submissionId, payload);
-    return NextResponse.json(payload);
+  if (!acquireRunLock(input.runId, session.turnCount)) {
+    return NextResponse.json(
+      {
+        error:
+          "A submission for this run is already in progress or superseded by a newer turn.",
+      },
+      { status: 409 }
+    );
   }
 
-  // action === "submit"
-  const { nextTurn, permittedActions, nextHintLevel } =
-    getPermittedActionsForNextTurn(session);
+  try {
+    if (input.action === "reveal") {
+      const nextSession = applyRevealAction(session, input.submissionId);
+      const nextToken = signSessionToken(nextSession);
+      const payload = {
+        state: toPublicState(nextSession, hasKey ? "live" : "fallback"),
+        sessionToken: nextToken,
+      };
+      cacheSubmissionResponse(input.runId, input.submissionId, payload);
+      releaseRunLock(input.runId, nextSession.turnCount);
+      return NextResponse.json(payload);
+    }
 
-  const promptCtx = {
-    nextTurnNumber: nextTurn,
-    hintsUsed: session.hintsUsed,
-    clarificationUsed: session.clarificationUsed,
-    permittedActions,
-    nextHintLevel,
-    demonstratedCheckpoints: session.demonstratedCheckpoints,
-    observedMisconceptions: session.observedMisconceptions,
-    previousTutorMessages: session.messages
-      .filter((m) => m.role === "tutor")
-      .map((m) => m.content),
-    history: session.messages,
-  };
+    // action === "submit"
+    const { nextTurn, permittedActions, nextHintLevel } =
+      getPermittedActionsForNextTurn(session);
 
-  const { evaluation, fallbackUsed } = await evaluateLearnerTurn(
-    promptCtx,
-    input.message
-  );
+    const promptCtx = {
+      nextTurnNumber: nextTurn,
+      hintsUsed: session.hintsUsed,
+      clarificationUsed: session.clarificationUsed,
+      permittedActions,
+      nextHintLevel,
+      demonstratedCheckpoints: session.demonstratedCheckpoints,
+      observedMisconceptions: session.observedMisconceptions,
+      previousTutorMessages: session.messages
+        .filter((m) => m.role === "tutor")
+        .map((m) => m.content),
+      history: session.messages,
+    };
 
-  const nextSession = applyEvaluationTurn(
-    session,
-    input.message,
-    evaluation,
-    input.submissionId,
-    fallbackUsed
-  );
+    const { evaluation, fallbackUsed } = await evaluateLearnerTurn(
+      promptCtx,
+      input.message
+    );
 
-  const nextToken = signSessionToken(nextSession);
-  const payload = {
-    state: toPublicState(nextSession, fallbackUsed ? "fallback" : "live"),
-    sessionToken: nextToken,
-  };
+    const nextSession = applyEvaluationTurn(
+      session,
+      input.message,
+      evaluation,
+      input.submissionId,
+      fallbackUsed
+    );
 
-  cacheSubmissionResponse(input.runId, input.submissionId, payload);
-  return NextResponse.json(payload);
+    const nextToken = signSessionToken(nextSession);
+    const payload = {
+      state: toPublicState(nextSession, fallbackUsed ? "fallback" : "live"),
+      sessionToken: nextToken,
+    };
+
+    cacheSubmissionResponse(input.runId, input.submissionId, payload);
+    releaseRunLock(input.runId, nextSession.turnCount);
+    return NextResponse.json(payload);
+  } catch {
+    releaseRunLock(input.runId);
+    return NextResponse.json(
+      { error: "Unable to process tutoring request." },
+      { status: 500 }
+    );
+  }
 }

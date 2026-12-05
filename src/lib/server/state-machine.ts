@@ -110,11 +110,29 @@ function mergeMisconceptions(
   ) {
     return [];
   }
-  const set = new Set<MisconceptionCategory>(existing);
-  for (const m of evalResult.misconceptions) {
-    set.add(m);
+  // For non-attempt inputs (empty, off_topic, injection), preserve prior observed misconceptions.
+  if (
+    evalResult.inputType === "empty" ||
+    evalResult.inputType === "off_topic" ||
+    evalResult.inputType === "injection"
+  ) {
+    return existing;
   }
-  return Array.from(set);
+  // For genuine attempts/clarification responses, use the currently unresolved misconceptions
+  // so later corrections supersede earlier resolved mistakes.
+  return Array.from(new Set<MisconceptionCategory>(evalResult.misconceptions));
+}
+
+export function normalizeSingleNextStep(raw: string): string {
+  const cleaned = sanitizeTutorText(raw)
+    .replace(/\b\d+(?:\.\d+)?\s*%/g, "")
+    .replace(/^[\s\-•*\d.)]+/, "")
+    .trim();
+  if (!cleaned) {
+    return DEFAULT_NEXT_STEP_ABSENT;
+  }
+  const firstSentenceMatch = cleaned.match(/^.+?[.!?](?=\s|$)/);
+  return firstSentenceMatch ? firstSentenceMatch[0].trim() : cleaned;
 }
 
 function computeVisualHintAid(
@@ -305,12 +323,12 @@ export function applyEvaluationTurn(
       session.hintsUsed === 0 ? "Demonstrated Understanding" : "Developing";
     const safeTutorMsg = sanitizeTutorText(evalResult.tutorMessage);
     const safeReason =
-      sanitizeTutorText(evalResult.summaryReason) ||
+      sanitizeTutorText(evalResult.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
       "You accurately traced the initial bounds, every midpoint and boundary update, the target index 5, and 3 middle-element inspections.";
     const safeNextStep =
       session.hintsUsed === 0
         ? DEFAULT_NEXT_STEP_ABSENT
-        : sanitizeTutorText(evalResult.nextStep) || DEFAULT_NEXT_STEP_ABSENT;
+        : normalizeSingleNextStep(evalResult.nextStep);
 
     return {
       ...session,
@@ -380,7 +398,7 @@ export function applyEvaluationTurn(
       summary: {
         label: "Getting Started",
         reason:
-          sanitizeTutorText(evalResult.summaryReason) ||
+          sanitizeTutorText(evalResult.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
           "After 3 turns, key Binary Search trace steps remained incomplete or unresolved, so the canonical solution was revealed.",
         demonstratedCheckpoints: updatedCheckpoints,
         unresolvedMisconceptions:
@@ -389,9 +407,10 @@ export function applyEvaluationTurn(
             : ["incomplete_reasoning"],
         turnsUsed: nextTurn,
         hintsUsed: session.hintsUsed,
-        nextStep:
-          sanitizeTutorText(evalResult.nextStep) ||
-          "Practice computing mid = floor((low + high) / 2) and updating low = mid + 1 or high = mid - 1 on a fresh run.",
+        nextStep: normalizeSingleNextStep(
+          evalResult.nextStep ||
+            "Practice computing mid = floor((low + high) / 2) and updating low = mid + 1 or high = mid - 1 on a fresh run."
+        ),
         solutionRevealed: true,
       },
     };

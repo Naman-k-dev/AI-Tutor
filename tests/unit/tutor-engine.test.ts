@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { evaluateWithDeterministicFallback } from "@/lib/server/fallback-evaluator";
 import {
   evaluateLearnerTurn,
   type GeminiClientLike,
@@ -8,8 +9,10 @@ import {
   toPublicState,
 } from "@/lib/server/reveal-policy";
 import {
+  acquireRunLock,
   cacheSubmissionResponse,
   getCachedSubmissionResponse,
+  releaseRunLock,
   signSessionToken,
   verifySessionToken,
 } from "@/lib/server/session-token";
@@ -18,6 +21,7 @@ import {
   applyRevealAction,
   createInitialSession,
   getPermittedActionsForNextTurn,
+  normalizeSingleNextStep,
 } from "@/lib/server/state-machine";
 import {
   CHECKPOINT_IDS,
@@ -365,5 +369,94 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
     cacheSubmissionResponse(s0.runId, "retry-sub-1", payload);
     expect(getCachedSubmissionResponse(s0.runId, "retry-sub-1")).toEqual(payload);
     expect(getCachedSubmissionResponse(s0.runId, "other-sub")).toBeNull();
+  });
+
+  it("15. Alternative notation and multi-turn misconception correction supersede prior gaps", () => {
+    const altResult = evaluateWithDeterministicFallback(
+      {
+        nextTurnNumber: 1,
+        hintsUsed: 0,
+        clarificationUsed: false,
+        permittedActions: ["complete", "clarify", "hint", "redirect", "reveal"],
+        nextHintLevel: 1,
+        demonstratedCheckpoints: [],
+        observedMisconceptions: [],
+        previousTutorMessages: [],
+        history: [],
+      },
+      "Start with bounds [0, 8]. Mid 4 has 23 < 31 so range becomes [5, 8]. Mid 6 has 38 > 31 so range becomes [5, 5]. Mid 5 has 31 at index 5 after 3 inspections."
+    );
+    expect(altResult.assessment).toBe("correct");
+
+    // Turn 1 linear search misconception -> Turn 2 partial Binary Search clears linear_search_confusion
+    const s0 = createInitialSession();
+    const s1 = applyEvaluationTurn(
+      s0,
+      "check 3, 8, 12...",
+      makeEval({
+        assessment: "incorrect",
+        misconceptions: ["linear_search_confusion"],
+      }),
+      "sub-c1",
+      false
+    );
+    expect(s1.observedMisconceptions).toContain("linear_search_confusion");
+
+    const s2 = applyEvaluationTurn(
+      s1,
+      "low=0, high=8, mid=4 gives 23",
+      makeEval({
+        assessment: "partial",
+        evidence: [
+          { checkpoint: "initial_bounds", quote: "low=0, high=8" },
+        ],
+        misconceptions: ["incomplete_reasoning"],
+        missingCheckpoints: ["mid_trace", "boundary_updates", "final_index", "inspection_count"],
+      }),
+      "sub-c2",
+      false
+    );
+    expect(s2.observedMisconceptions).not.toContain("linear_search_confusion");
+    expect(s2.observedMisconceptions).toContain("incomplete_reasoning");
+  });
+
+  it("16. Concurrency lock rejects parallel/stale turn submissions and single nextStep strips percentages", () => {
+    const runId = "11111111-1111-4111-8111-111111111111";
+    expect(acquireRunLock(runId, 0)).toBe(true);
+    expect(acquireRunLock(runId, 0)).toBe(false); // Concurrent lock active
+    releaseRunLock(runId, 1);
+    expect(acquireRunLock(runId, 0)).toBe(false); // Stale turn 0 rejected after turn 1
+    expect(acquireRunLock(runId, 1)).toBe(true);
+    releaseRunLock(runId, 2);
+
+    expect(
+      normalizeSingleNextStep(
+        "1. Achieve 95% mastery by tracing absent target 25. Also read chapter 4."
+      )
+    ).toBe("Achieve  mastery by tracing absent target 25.");
+
+    expect(detectAnswerLeak("31 is the 6th element.", "hint", 2)).toBe(true);
+    expect(detectAnswerLeak("mid: 5 finds it.", "hint", 2)).toBe(true);
+    expect(detectAnswerLeak("It takes three inspections.", "hint", 1)).toBe(true);
+  });
+
+  it("17. Provider timeout triggers labeled fallback cleanly", async () => {
+    const ctx = {
+      nextTurnNumber: 1,
+      hintsUsed: 0,
+      clarificationUsed: false,
+      permittedActions: ["complete", "clarify", "hint", "redirect", "reveal"],
+      nextHintLevel: 1 as const,
+      demonstratedCheckpoints: [],
+      observedMisconceptions: [],
+      previousTutorMessages: [],
+      history: [],
+    };
+    const timeoutClient: GeminiClientLike = {
+      generateJson: vi.fn().mockRejectedValue(new Error("GEMINI_TIMEOUT")),
+    };
+    const res = await evaluateLearnerTurn(ctx, "low=0, high=8", timeoutClient);
+    expect(res.fallbackUsed).toBe(true);
+    expect(res.fallbackReason).toBe("GEMINI_TIMEOUT");
   });
 });

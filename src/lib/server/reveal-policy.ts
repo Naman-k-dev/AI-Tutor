@@ -34,23 +34,24 @@ export interface ServerSessionState {
 }
 
 const ALWAYS_FORBIDDEN_PRE_REVEAL_PATTERNS: RegExp[] = [
-  /\b(?:final\s+)?(?:index|position)\s*(?:is|=|:|at)?\s*5\b/i,
+  /\b(?:final\s+)?(?:index|position)\s*(?:is|=|:|at|of)?\s*5\b/i,
   /\b31\s+(?:is\s+)?at\s+(?:index\s+)?5\b/i,
-  /\bmid\s*(?:=|is)\s*5\b/i,
+  /\b6th\s+element\b/i,
+  /\bmid\s*(?:=|is|:)\s*5\b/i,
   /\barray\[5\]/i,
-  /\bmid\s*(?:=|is)\s*6\b/i,
+  /\bmid\s*(?:=|is|:)\s*6\b/i,
   /\barray\[6\]/i,
   /\bhigh\s*(?:=|becomes|updates?\s+to)\s*5\b/i,
-  /\b3\s+(?:middle\s+)?(?:elements?|inspections?|iterations?|steps?|comparisons?)\b/i,
-  /\binspected\s+3\b/i,
+  /\b(?:3|three)\s+(?:middle\s+)?(?:elements?|inspections?|iterations?|steps?|comparisons?)\b/i,
+  /\binspected\s+(?:3|three)\b/i,
   /\b23\s*(?:,|->|then|and)\s*38\s*(?:,|->|then|and)\s*31\b/i,
 ];
 
 const HINT_1_AND_CLARIFY_FORBIDDEN_PATTERNS: RegExp[] = [
   ...ALWAYS_FORBIDDEN_PRE_REVEAL_PATTERNS,
   /\blow\s*(?:=|becomes|updates?\s+to)\s*5\b/i,
-  /\bmid\s*(?:=|is)\s*4\b/i,
-  /\barray\[4\]\s*(?:=|is)\s*23\b/i,
+  /\bmid\s*(?:=|is|:)\s*4\b/i,
+  /\barray\[4\]/i,
 ];
 
 export function sanitizeTutorText(raw: string): string {

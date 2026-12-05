@@ -66,7 +66,7 @@ A generic chatbot accepts free-form prompts and immediately gives away answers w
 ```bash
 npm run lint       # ESLint (0 errors)
 npm run typecheck  # tsc --noEmit (0 errors)
-npm test           # Vitest unit suite (14/14 passing)
+npm test           # Vitest unit suite (17/17 passing)
 npm run build      # Next.js production build
 npm run test:e2e   # Playwright browser suite (6/6 passing)
 ```

@@ -152,8 +152,10 @@ export function evaluateWithDeterministicFallback(
   }
 
   const hasInitialBounds =
-    /\blow\s*(?:=|is|:)?\s*0\b/i.test(combinedText) &&
-    /\bhigh\s*(?:=|is|:)?\s*8\b/i.test(combinedText);
+    (/\b(?:low|l|left|start)\s*(?:=|is|:)?\s*0\b/i.test(combinedText) &&
+      /\b(?:high|h|r|right|end)\s*(?:=|is|:)?\s*8\b/i.test(combinedText)) ||
+    /\[\s*0\s*,\s*8\s*\]/.test(combinedText) ||
+    /\bfrom\s+(?:index\s+)?0\s+to\s+(?:index\s+)?8\b/i.test(combinedText);
   const hasMidTrace =
     /\b4\b/.test(combinedText) &&
     /\b23\b/.test(combinedText) &&
@@ -162,10 +164,12 @@ export function evaluateWithDeterministicFallback(
     /\b5\b/.test(combinedText) &&
     /\b31\b/.test(combinedText);
   const hasBoundaryUpdates =
-    (/\blow\b[^.\n]*\b5\b/i.test(combinedText) ||
-      /\b5\s*(?:to|[-–,])\s*8\b/i.test(combinedText)) &&
-    (/\bhigh\b[^.\n]*\b5\b/i.test(combinedText) ||
-      /\b5\s*(?:to|[-–,])\s*5\b/i.test(combinedText));
+    (/\b(?:low|l|left)\b[^.\n]*\b5\b/i.test(combinedText) ||
+      /\b5\s*(?:to|[-–,])\s*8\b/i.test(combinedText) ||
+      /\[\s*5\s*,\s*8\s*\]/.test(combinedText)) &&
+    (/\b(?:high|h|r|right)\b[^.\n]*\b5\b/i.test(combinedText) ||
+      /\b5\s*(?:to|[-–,])\s*5\b/i.test(combinedText) ||
+      /\[\s*5\s*,\s*5\s*\]/.test(combinedText));
   const hasFinalIndex =
     /\b(?:index|position|mid)\s*(?:is|=|:|at)?\s*5\b/i.test(combinedText) ||
     /\bat\s+5\b/i.test(combinedText);
