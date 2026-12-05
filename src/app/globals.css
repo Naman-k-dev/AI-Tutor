@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+:root {
+  --bg-midnight: #080d17;
+  --surface-elevated: #111c2d;
+  --surface-subtle: #0d1524;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-teal: #5eead4;
+  --accent-amber: #fbbf24;
+  --border-hairline: rgba(148, 163, 184, 0.16);
+}
+
+html,
+body {
+  background-color: var(--bg-midnight);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom thin scrollbar for chat & evidence panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}
