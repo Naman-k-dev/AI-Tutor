@@ -213,6 +213,7 @@ export const TutorApiRequestSchema = z.discriminatedUnion("action", [
     runId: z.string().uuid(),
     sessionToken: z.string().min(10).max(8192),
     submissionId: z.string().min(4).max(128),
+    preferredLanguage: LanguagePreferenceSchema.optional(),
   }),
 ]);
 

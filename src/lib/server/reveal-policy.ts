@@ -3,6 +3,7 @@ import {
   MAX_HINTS,
   MAX_LEARNER_TURNS,
 } from "@/lib/concept-card";
+import { getLocalizedSafeHint } from "@/lib/multilingual";
 import {
   CANONICAL_EXPLANATION,
   CANONICAL_TRACE,
@@ -12,6 +13,7 @@ import {
   type ChatMessage,
   type CheckpointId,
   type CheckpointStatesMap,
+  type LanguagePreference,
   type MisconceptionCategory,
   type TutorAction,
   type TutorPublicState,
@@ -84,30 +86,10 @@ export function detectAnswerLeak(
 
 export function getSafeNonLeakingHint(
   hintLevel: 1 | 2,
-  misconceptions: MisconceptionCategory[]
+  misconceptions: MisconceptionCategory[],
+  preferredLanguage?: LanguagePreference
 ): string {
-  if (misconceptions.includes("linear_search_confusion")) {
-    return hintLevel === 1
-      ? "Binary Search doesn't scan one element at a time from the start. Using the initial low and high indices, how do you find the first middle position?"
-      : "Once you compare the middle element with the target 31, which boundary (low or high) should move so you discard half the array, and how do you repeat that?";
-  }
-  if (misconceptions.includes("incorrect_initial_boundaries")) {
-    return hintLevel === 1
-      ? "Check the zero-based indices of the 9-element array: what are the exact starting values for low and high?"
-      : "With zero-based bounds from the first index to the last index, compute mid = floor((low + high) / 2) and trace how low or high updates after comparing with 31.";
-  }
-  if (
-    misconceptions.includes("incorrect_search_direction") ||
-    misconceptions.includes("incorrect_boundary_update")
-  ) {
-    return hintLevel === 1
-      ? "When array[mid] is smaller than 31, which half of the array can no longer contain 31, and how should low or high update?"
-      : "Remember to exclude mid itself when updating a boundary (low = mid + 1 or high = mid - 1). Trace the remaining steps and count each middle element you inspect.";
-  }
-  if (hintLevel === 1) {
-    return "Start by stating the initial zero-based low and high indices, then compute mid = floor((low + high) / 2) and compare array[mid] with 31.";
-  }
-  return "After each comparison with 31, update either low = mid + 1 or high = mid - 1, then recompute mid until low <= high finds 31—and state the final index and total middle elements inspected.";
+  return getLocalizedSafeHint(hintLevel, misconceptions, preferredLanguage);
 }
 
 export function buildDefaultCheckpointStates(

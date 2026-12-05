@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DictationLocaleMode } from "@/lib/preferences";
 import {
   closeDictationSession,
   createDictationSession,
@@ -42,14 +43,25 @@ function getSpeechRecognitionCtor():
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-export function mapSpeechLangTag(lang: LanguagePreference): string {
+export function resolveDictationLangTag(
+  lang: LanguagePreference,
+  locale: DictationLocaleMode = "auto"
+): string {
+  if (locale === "en-IN" || locale === "hi-IN" || locale === "en-US") {
+    return locale;
+  }
   if (lang === "hi") return "hi-IN";
   if (lang === "hinglish") return "en-IN";
-  return "en-US";
+  return "en-IN";
+}
+
+export function mapSpeechLangTag(lang: LanguagePreference): string {
+  return resolveDictationLangTag(lang, "auto");
 }
 
 export function useSpeechDictation(options: {
   language: LanguagePreference;
+  dictationLocale?: DictationLocaleMode;
   getComposerText: () => string;
   setComposerText: (text: string) => void;
   onBeforeStart?: () => void;
@@ -217,8 +229,17 @@ export function useSpeechDictation(options: {
     const initialSession = createDictationSession(sessionId, baseText);
     sessionRef.current = initialSession;
 
+    const activeLangTag = resolveDictationLangTag(
+      options.language,
+      options.dictationLocale ?? "auto"
+    );
+    const hinglishDisclosure =
+      options.language === "hinglish"
+        ? ` Mixed Hindi-English speech recognition depends on browser support (currently using ${activeLangTag}; switch to hi-IN or en-IN in Settings if needed).`
+        : "";
+
     setNotice(
-      "Using native browser speech recognition (may use your browser provider's speech service). Audio is never stored or auto-submitted."
+      `Using native browser speech recognition (${activeLangTag}; may use your browser provider's speech service). Audio is never stored or auto-submitted.${hinglishDisclosure}`
     );
     setInterimPreview("");
     setElapsedSeconds(0);
@@ -230,7 +251,7 @@ export function useSpeechDictation(options: {
 
     try {
       const rec = new Ctor();
-      rec.lang = mapSpeechLangTag(options.language);
+      rec.lang = activeLangTag;
       rec.interimResults = true;
       rec.continuous = true;
 
@@ -294,6 +315,7 @@ export function useSpeechDictation(options: {
     }
   }, [
     cleanupRecognition,
+    options.dictationLocale,
     options.language,
     releaseAudioMeter,
     startAudioMeterIfPermitted,
@@ -348,9 +370,29 @@ export function useSpeechDictation(options: {
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
+  // Safely cancel active recognition if language or dictation locale changes mid-dictation
+  useEffect(() => {
+    return () => {
+      if (recRef.current && sessionRef.current && !sessionRef.current.closed) {
+        sessionRef.current = closeDictationSession(sessionRef.current);
+        cleanupRecognition("abort");
+        queueMicrotask(() => {
+          setInterimPreview("");
+          setStatus("idle");
+        });
+      }
+    };
+  }, [cleanupRecognition, options.dictationLocale, options.language]);
+
+  const activeLangTag = resolveDictationLangTag(
+    options.language,
+    options.dictationLocale ?? "auto"
+  );
+
   return {
     status,
     isListening: status === "listening",
+    activeLangTag,
     interimPreview,
     elapsedSeconds,
     micLevel,

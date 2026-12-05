@@ -2,19 +2,30 @@
 
 import React, { useEffect, useRef } from "react";
 import { RotateCcw, X } from "lucide-react";
+import { VoiceStudioSection } from "@/components/lab/VoiceStudioSection";
 import {
+  type AtlasAccentPreference,
+  type AtlasMotionPreference,
+  type CompanionPreference,
   DEFAULT_PREFERENCES,
   type GraphicsQualityPreference,
   type MidwayPreferences,
-  type SpeechRatePreference,
   type ThemePreference,
 } from "@/lib/preferences";
 import type { LanguagePreference } from "@/lib/tutor-schemas";
+import type {
+  AvailableVoice,
+  VoiceSelectionResult,
+} from "@/lib/voice-engine";
 
 interface SettingsModalProps {
   open: boolean;
   preferences: MidwayPreferences;
-  voices?: Array<{ voiceURI: string; name: string; lang: string }>;
+  voices?: AvailableVoice[];
+  voiceSelection?: VoiceSelectionResult;
+  isPreviewing?: boolean;
+  onPreviewVoice?: (lang: "en" | "hi" | "hinglish") => void;
+  onStopPreview?: () => void;
   onUpdate: (next: MidwayPreferences, isRestoreDefaults?: boolean) => void;
   onClose: () => void;
 }
@@ -23,6 +34,10 @@ export function SettingsModal({
   open,
   preferences,
   voices = [],
+  voiceSelection,
+  isPreviewing = false,
+  onPreviewVoice = () => {},
+  onStopPreview = () => {},
   onUpdate,
   onClose,
 }: SettingsModalProps) {
@@ -53,7 +68,7 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-5 text-[var(--mw-on-surface)] shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-5 text-[var(--mw-on-surface)] shadow-xl">
         <div className="flex items-center justify-between border-b border-[var(--mw-outline-variant)] pb-3">
           <h2
             id="midway-settings-title"
@@ -130,6 +145,102 @@ export function SettingsModal({
             </div>
           </div>
 
+          {/* Companion Selector */}
+          <div className="flex flex-col gap-1.5">
+            <span className="font-mono-num uppercase tracking-wider text-[var(--mw-on-surface-muted)]">
+              Learning Companion
+            </span>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Learning companion">
+              {(
+                [
+                  { id: "midway", label: "MIDWAY", sub: "Point-Cloud Mentor" },
+                  { id: "atlas", label: "ATLAS", sub: "3D Robot" },
+                  { id: "minimal", label: "Minimal", sub: "2D Low-Power" },
+                ] as Array<{ id: CompanionPreference; label: string; sub: string }>
+              ).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onUpdate({ ...preferences, companion: c.id })}
+                  aria-pressed={preferences.companion === c.id}
+                  className={`flex cursor-pointer flex-col items-center rounded border px-2 py-1.5 text-center transition-colors ${
+                    preferences.companion === c.id
+                      ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                      : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface)] hover:bg-[var(--mw-surface-high)]"
+                  }`}
+                >
+                  <span className="font-medium">{c.label}</span>
+                  <span className="text-[10px] opacity-80">{c.sub}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ATLAS Light Customization (only when ATLAS is active) */}
+          {preferences.companion === "atlas" && (
+            <div className="flex flex-col gap-2.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono-num uppercase tracking-wider text-[10px] text-[var(--mw-on-surface)]">
+                  ATLAS Style
+                </span>
+                <div className="flex items-center gap-1" role="group" aria-label="ATLAS accent color">
+                  {(
+                    [
+                      { id: "sage", label: "Sage" },
+                      { id: "amber", label: "Amber" },
+                      { id: "ice_blue", label: "Ice Blue" },
+                      { id: "neutral_white", label: "White" },
+                    ] as Array<{ id: AtlasAccentPreference; label: string }>
+                  ).map((acc) => (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => onUpdate({ ...preferences, atlasAccent: acc.id })}
+                      aria-pressed={preferences.atlasAccent === acc.id}
+                      className={`cursor-pointer rounded border px-2 py-0.5 text-[11px] transition-colors ${
+                        preferences.atlasAccent === acc.id
+                          ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                          : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]"
+                      }`}
+                    >
+                      {acc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--mw-on-surface-muted)]">
+                  Animation expressiveness
+                </span>
+                <div className="flex items-center gap-1" role="group" aria-label="ATLAS motion intensity">
+                  {(
+                    [
+                      { id: "calm", label: "Calm" },
+                      { id: "expressive", label: "Expressive" },
+                    ] as Array<{ id: AtlasMotionPreference; label: string }>
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdate({ ...preferences, atlasMotionIntensity: m.id })
+                      }
+                      aria-pressed={preferences.atlasMotionIntensity === m.id}
+                      className={`cursor-pointer rounded border px-2.5 py-0.5 text-[11px] transition-colors ${
+                        preferences.atlasMotionIntensity === m.id
+                          ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                          : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] text-[var(--mw-on-surface-muted)]"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Graphics Quality */}
           <div className="flex flex-col gap-1.5">
             <span className="font-mono-num uppercase tracking-wider text-[var(--mw-on-surface-muted)]">
@@ -194,100 +305,16 @@ export function SettingsModal({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--mw-on-surface)]">
-              Show Read-Aloud on mentor messages
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preferences.voiceReadAloudEnabled}
-              onClick={() =>
-                onUpdate({
-                  ...preferences,
-                  voiceReadAloudEnabled: !preferences.voiceReadAloudEnabled,
-                })
-              }
-              className={`cursor-pointer rounded border px-3 py-1 font-medium transition-colors ${
-                preferences.voiceReadAloudEnabled
-                  ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
-                  : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)]"
-              }`}
-            >
-              {preferences.voiceReadAloudEnabled ? "On" : "Off"}
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--mw-on-surface)]">
-              Auto-speak mentor replies (Voice Copilot)
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preferences.autoSpeakReplies}
-              onClick={() =>
-                onUpdate({
-                  ...preferences,
-                  autoSpeakReplies: !preferences.autoSpeakReplies,
-                })
-              }
-              className={`cursor-pointer rounded border px-3 py-1 font-medium transition-colors ${
-                preferences.autoSpeakReplies
-                  ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
-                  : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)]"
-              }`}
-            >
-              {preferences.autoSpeakReplies ? "On" : "Off"}
-            </button>
-          </div>
-
-          {/* Speech Rate */}
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--mw-on-surface)]">Read-Aloud speed</span>
-            <div className="flex items-center gap-1" role="group" aria-label="Read-aloud speed">
-              {([0.85, 1, 1.25] as SpeechRatePreference[]).map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => onUpdate({ ...preferences, speechRate: rate })}
-                  aria-pressed={preferences.speechRate === rate}
-                  className={`cursor-pointer rounded border px-2 py-1 font-mono-num text-[11px] transition-colors ${
-                    preferences.speechRate === rate
-                      ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
-                      : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
-                  }`}
-                >
-                  {rate}×
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Preferred Voice */}
-          <div className="flex items-center justify-between gap-3">
-            <label
-              htmlFor="midway-voice-select"
-              className="text-[var(--mw-on-surface)] shrink-0"
-            >
-              Mentor voice
-            </label>
-            <select
-              id="midway-voice-select"
-              value={preferences.voiceURI}
-              onChange={(e) =>
-                onUpdate({ ...preferences, voiceURI: e.target.value })
-              }
-              className="max-w-[210px] rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-2 py-1 text-[11px] text-[var(--mw-on-surface)]"
-            >
-              <option value="">System / Auto ({preferences.language})</option>
-              {voices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Voice Studio (Voices, Gender, Speed, Pitch, Captions, Preview) */}
+          <VoiceStudioSection
+            preferences={preferences}
+            voices={voices}
+            voiceSelection={voiceSelection}
+            isPreviewing={isPreviewing}
+            onUpdate={onUpdate}
+            onPreviewVoice={onPreviewVoice}
+            onStopPreview={onStopPreview}
+          />
 
           {/* Keyboard Shortcuts Help */}
           <div className="rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-2.5 text-[11px] text-[var(--mw-on-surface-muted)]">

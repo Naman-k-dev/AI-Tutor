@@ -34,7 +34,9 @@ import {
   X,
 } from "lucide-react";
 import { CONCEPT_CARD } from "@/lib/concept-card";
+import { getLocalizedOpeningQuestion } from "@/lib/multilingual";
 import {
+  type CompanionPreference,
   DEFAULT_PREFERENCES,
   getPreferencesSnapshot,
   getServerPreferencesSnapshot,
@@ -60,7 +62,9 @@ import {
   CommandPalette,
   type CommandPaletteAction,
 } from "@/components/lab/CommandPalette";
+import { CompanionStage } from "@/components/lab/CompanionStage";
 import { ExpandedArrayDialog } from "@/components/lab/ExpandedArrayDialog";
+import { LiveSpeechCaptions } from "@/components/lab/LiveSpeechCaptions";
 import type { MentorInteractionState } from "@/components/lab/MentorPointCloud";
 import { MisconceptionJourney } from "@/components/lab/MisconceptionJourney";
 import { ReasoningUniverse } from "@/components/lab/ReasoningUniverse";
@@ -73,19 +77,6 @@ const CopilotOverlay = dynamic(
   () =>
     import("@/components/lab/CopilotOverlay").then((m) => m.CopilotOverlay),
   { ssr: false }
-);
-
-const MentorPointCloud = dynamic(
-  () =>
-    import("@/components/lab/MentorPointCloud").then((m) => m.MentorPointCloud),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-full w-full items-center justify-center text-xs text-[var(--mw-on-surface-muted)]">
-        Initializing Mentor...
-      </div>
-    ),
-  }
 );
 
 function generateSubmissionId(): string {
@@ -299,13 +290,17 @@ export function MidwayWorkspace() {
 
   const tts = useSpeechSynthesis({
     language: preferences.language,
+    voiceByLang: preferences.voiceByLang,
     preferredVoiceURI: preferences.voiceURI,
     rate: preferences.speechRate,
+    pitch: preferences.speechPitch,
+    allowHindiFallbackOverride: preferences.allowHindiFallbackOverride,
     onBeforeSpeak: () => cancelDictationRef.current(),
   });
 
   const dictation = useSpeechDictation({
     language: preferences.language,
+    dictationLocale: preferences.dictationLocale,
     getComposerText: () => inputValueRef.current,
     setComposerText: setInputValue,
     onBeforeStart: () => stopTtsRef.current(),
@@ -610,6 +605,7 @@ export function MidwayWorkspace() {
           runId: requestRunId,
           sessionToken,
           submissionId,
+          preferredLanguage: preferences.language,
         }),
         signal: controller.signal,
       });
@@ -1012,7 +1008,8 @@ export function MidwayWorkspace() {
                 className="relative order-1 h-28 w-24 shrink-0 overflow-hidden rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] lg:order-2 lg:aspect-[3/4] lg:h-auto lg:max-h-[460px] lg:w-full lg:rounded-none lg:border-0"
               >
                 {!copilotOpen ? (
-                  <MentorPointCloud
+                  <CompanionStage
+                    companion={preferences.companion}
                     reducedMotion={effectiveReducedMotion}
                     mentorState={mentorState}
                     micLevel={dictation.micLevel}
@@ -1020,6 +1017,8 @@ export function MidwayWorkspace() {
                     focusIndex={focusIndex}
                     theme={resolvedTheme}
                     graphicsQuality={preferences.graphicsQuality}
+                    atlasAccent={preferences.atlasAccent}
+                    atlasMotionIntensity={preferences.atlasMotionIntensity}
                     onParticleCountChange={setActiveParticleCount}
                   />
                 ) : (
@@ -1030,13 +1029,52 @@ export function MidwayWorkspace() {
               </div>
             </div>
 
-            <footer className="hidden items-center justify-between border-t border-[var(--mw-outline-variant)] pt-4 lg:flex">
-              <span className="font-mono-num text-xs font-medium tracking-[0.3px] text-[var(--mw-on-surface-muted)]">
-                MENTOR ·{" "}
-                {activeParticleCount > 0
-                  ? `${activeParticleCount.toLocaleString()} PARTICLES`
-                  : "2D FALLBACK"}
-              </span>
+            <footer className="hidden items-center justify-between gap-2 border-t border-[var(--mw-outline-variant)] pt-4 lg:flex">
+              <div className="flex items-center gap-2">
+                <span
+                  data-testid="companion-telemetry-label"
+                  className="font-mono-num text-xs font-medium tracking-[0.3px] text-[var(--mw-on-surface-muted)]"
+                >
+                  {preferences.companion === "atlas"
+                    ? "ATLAS · 3D HUMANOID"
+                    : preferences.companion === "minimal"
+                      ? "MINIMAL · 2D"
+                      : `MENTOR · ${
+                          activeParticleCount > 0
+                            ? `${activeParticleCount.toLocaleString()} PARTICLES`
+                            : "2D FALLBACK"
+                        }`}
+                </span>
+                <div
+                  className="inline-flex rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] p-0.5 text-[10px]"
+                  role="group"
+                  aria-label="Quick companion switcher"
+                >
+                  {(
+                    [
+                      { id: "midway", label: "Midway" },
+                      { id: "atlas", label: "ATLAS" },
+                      { id: "minimal", label: "Minimal" },
+                    ] as Array<{ id: CompanionPreference; label: string }>
+                  ).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        updatePreferences({ ...preferences, companion: c.id })
+                      }
+                      aria-pressed={preferences.companion === c.id}
+                      className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
+                        preferences.companion === c.id
+                          ? "bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                          : "text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <span
                 className={`font-mono-num text-xs font-medium tracking-[0.3px] ${
                   tutorState?.completed
@@ -1445,7 +1483,9 @@ export function MidwayWorkspace() {
                                 onClick={() =>
                                   handleToggleSpeak(
                                     "opening",
-                                    "Explain how Binary Search locates 31 in this sorted array: state your initial low and high indices, every mid index and value, boundary updates, final target index, and number of middle elements inspected."
+                                    getLocalizedOpeningQuestion(
+                                      preferences.language
+                                    )
                                   )
                                 }
                                 aria-label={
@@ -1468,25 +1508,35 @@ export function MidwayWorkspace() {
                           </span>
                         </div>
                       </div>
-                      <p className="text-[15px] leading-[22px] text-[var(--mw-on-surface)]">
-                        Explain how Binary Search locates{" "}
-                        <span className="font-mono-num text-[var(--mw-secondary)]">
-                          31
-                        </span>{" "}
-                        in this sorted array: state your initial{" "}
-                        <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
-                          low
-                        </span>{" "}
-                        and{" "}
-                        <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
-                          high
-                        </span>{" "}
-                        indices, every{" "}
-                        <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
-                          mid
-                        </span>{" "}
-                        index and value, boundary updates, final target index,
-                        and number of middle elements inspected.
+                      <p
+                        dir="auto"
+                        className="text-[15px] leading-[22px] text-[var(--mw-on-surface)]"
+                      >
+                        {preferences.language === "hi" ||
+                        preferences.language === "hinglish" ? (
+                          getLocalizedOpeningQuestion(preferences.language)
+                        ) : (
+                          <>
+                            Explain how Binary Search locates{" "}
+                            <span className="font-mono-num text-[var(--mw-secondary)]">
+                              31
+                            </span>{" "}
+                            in this sorted array: state your initial{" "}
+                            <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
+                              low
+                            </span>{" "}
+                            and{" "}
+                            <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
+                              high
+                            </span>{" "}
+                            indices, every{" "}
+                            <span className="font-mono-num text-[var(--mw-on-surface-variant)]">
+                              mid
+                            </span>{" "}
+                            index and value, boundary updates, final target
+                            index, and number of middle elements inspected.
+                          </>
+                        )}
                       </p>
                     </div>
                   )}
@@ -1743,6 +1793,20 @@ export function MidwayWorkspace() {
                   </div>
                 )}
 
+                {preferences.captionsEnabled &&
+                  !copilotOpen &&
+                  tts.activeSpeech && (
+                    <LiveSpeechCaptions
+                      activeSpeech={tts.activeSpeech}
+                      wordRange={tts.wordRange}
+                      isPaused={tts.isPaused}
+                      onPause={tts.pause}
+                      onResume={tts.resume}
+                      onStop={tts.stop}
+                      variant="workspace"
+                    />
+                  )}
+
                 {activeSpeechNotice && (
                   <div
                     role="status"
@@ -1752,6 +1816,7 @@ export function MidwayWorkspace() {
                     <button
                       type="button"
                       onClick={() => {
+                        tts.dismissNotice();
                         dictation.dismissNotice();
                       }}
                       aria-label="Dismiss voice notice"
@@ -2136,6 +2201,10 @@ export function MidwayWorkspace() {
           open={settingsOpen}
           preferences={preferences}
           voices={tts.voices}
+          voiceSelection={tts.voiceSelection}
+          isPreviewing={tts.isPreviewing}
+          onPreviewVoice={(lang) => tts.speakPreview(lang)}
+          onStopPreview={tts.stop}
           onUpdate={(next, isRestoreDefaults) =>
             updatePreferences(next ?? DEFAULT_PREFERENCES, isRestoreDefaults)
           }
@@ -2240,6 +2309,16 @@ export function MidwayWorkspace() {
           }}
           onStopNarration={tts.stop}
           onActionNotice={setStatusNotice}
+          onSwitchCompanion={(companion) =>
+            updatePreferences({ ...preferences, companion })
+          }
+          openingQuestionText={getLocalizedOpeningQuestion(preferences.language)}
+          activeSpeech={tts.activeSpeech}
+          wordRange={tts.wordRange}
+          speechIsPaused={tts.isPaused}
+          onPauseSpeech={tts.pause}
+          onResumeSpeech={tts.resume}
+          onStopSpeech={tts.stop}
         />
 
         <ExpandedArrayDialog

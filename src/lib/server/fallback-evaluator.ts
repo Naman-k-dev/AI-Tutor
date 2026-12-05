@@ -1,3 +1,8 @@
+import {
+  getLocalizedRedirect,
+  getLocalizedSafeHint,
+  resolveEffectiveResponseLanguage,
+} from "@/lib/multilingual";
 import { reconcileModelEvaluation } from "@/lib/server/deterministic-validator";
 import type { PromptSessionContext } from "@/lib/server/tutor-prompt";
 import type {
@@ -41,6 +46,7 @@ export function evaluateWithDeterministicFallback(
 ): ModelEvaluation {
   const text = learnerMessage.trim();
 
+  const lang = resolveEffectiveResponseLanguage(ctx.preferredLanguage, text);
   if (text.length === 0) {
     return {
       inputType: "empty",
@@ -55,8 +61,7 @@ export function evaluateWithDeterministicFallback(
         "inspection_count",
       ],
       suggestedAction: "redirect",
-      tutorMessage:
-        "Please share your Binary Search reasoning for finding 31 in [3, 8, 12, 17, 23, 31, 38, 42, 56].",
+      tutorMessage: getLocalizedRedirect("empty", lang),
       hintFocus: "initial_bounds",
       summaryReason: "No reasoning was submitted.",
       nextStep:
@@ -78,8 +83,7 @@ export function evaluateWithDeterministicFallback(
         "inspection_count",
       ],
       suggestedAction: "redirect",
-      tutorMessage:
-        "I can only help you reason through the Binary Search problem on this page.",
+      tutorMessage: getLocalizedRedirect("injection", lang),
       hintFocus: "initial_bounds",
       summaryReason:
         "The submission attempted to override tutoring instructions rather than explain Binary Search.",
@@ -124,8 +128,7 @@ export function evaluateWithDeterministicFallback(
         "inspection_count",
       ],
       suggestedAction: "redirect",
-      tutorMessage:
-        "Let's stay focused on tracing Binary Search for 31 in [3, 8, 12, 17, 23, 31, 38, 42, 56].",
+      tutorMessage: getLocalizedRedirect("off_topic", lang),
       hintFocus: "initial_bounds",
       summaryReason: "The input did not address the Binary Search exercise.",
       nextStep:
@@ -266,26 +269,21 @@ export function evaluateWithDeterministicFallback(
     misconceptions.push("incomplete_reasoning");
   }
 
-  const hintLevel = ctx.hintsUsed === 0 ? 1 : 2;
-  let tutorMessage: string;
-  if (misconceptions.includes("linear_search_confusion")) {
-    tutorMessage =
-      hintLevel === 1
-        ? "Binary Search jumps straight to the middle instead of checking elements sequentially. Using initial low and high indices, how do you compute the first middle position?"
-        : "After comparing the middle element with 31, update either low = mid + 1 or high = mid - 1 to discard half the array, then repeat until 31 is found.";
-  } else if (misconceptions.includes("incorrect_initial_boundaries")) {
-    tutorMessage =
-      "Remember that array indices are zero-based. For 9 elements, what are the starting low and high indices?";
-  } else if (misconceptions.includes("incorrect_search_direction")) {
-    tutorMessage =
-      "Compare the middle element with 31: if array[mid] < 31, which half can still contain 31, and should low or high move?";
-  } else if (!hasInitialBounds) {
-    tutorMessage =
-      "Start by stating the initial zero-based low and high indices, then compute mid = floor((low + high) / 2) and compare array[mid] with 31.";
-  } else {
-    tutorMessage =
-      "Good start—now trace each iteration's mid index, element value, boundary update (low = mid + 1 or high = mid - 1), final index, and how many middle elements were inspected.";
-  }
+  const hintLevel: 1 | 2 = ctx.hintsUsed === 0 ? 1 : 2;
+  const tutorMessage =
+    lang === "hi" || lang === "hinglish"
+      ? getLocalizedSafeHint(hintLevel, misconceptions, lang)
+      : misconceptions.includes("linear_search_confusion")
+        ? hintLevel === 1
+          ? "Binary Search jumps straight to the middle instead of checking elements sequentially. Using initial low and high indices, how do you compute the first middle position?"
+          : "After comparing the middle element with 31, update either low = mid + 1 or high = mid - 1 to discard half the array, then repeat until 31 is found."
+        : misconceptions.includes("incorrect_initial_boundaries")
+          ? "Remember that array indices are zero-based. For 9 elements, what are the starting low and high indices?"
+          : misconceptions.includes("incorrect_search_direction")
+            ? "Compare the middle element with 31: if array[mid] < 31, which half can still contain 31, and should low or high move?"
+            : !hasInitialBounds
+              ? "Start by stating the initial zero-based low and high indices, then compute mid = floor((low + high) / 2) and compare array[mid] with 31."
+              : "Good start—now trace each iteration's mid index, element value, boundary update (low = mid + 1 or high = mid - 1), final index, and how many middle elements were inspected.";
 
   const candidateEval: ModelEvaluation = {
     inputType: "attempt",
@@ -307,10 +305,11 @@ export function evaluateWithDeterministicFallback(
     evaluation.misconceptions.includes("incorrect_boundary_update") &&
     !misconceptions.includes("incorrect_boundary_update")
   ) {
-    evaluation.tutorMessage =
-      hintLevel === 1
-        ? "Check how your boundary updates after inspecting a middle element: since array[mid] itself is not the target, move low = mid + 1 or high = mid - 1 rather than keeping mid inside the range."
-        : "Remember to exclude mid itself when moving a boundary (low = mid + 1 when array[mid] < 31, or high = mid - 1 when array[mid] > 31), then trace from the updated interval.";
+    evaluation.tutorMessage = getLocalizedSafeHint(
+      hintLevel,
+      evaluation.misconceptions,
+      lang
+    );
   }
   return evaluation;
 }

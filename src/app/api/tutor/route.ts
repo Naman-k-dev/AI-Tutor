@@ -122,7 +122,11 @@ export async function POST(req: NextRequest) {
 
   try {
     if (input.action === "reveal") {
-      const nextSession = applyRevealAction(session, input.submissionId);
+      const nextSession = applyRevealAction(
+        session,
+        input.submissionId,
+        input.preferredLanguage
+      );
       const nextToken = signSessionToken(nextSession);
       const payload = {
         state: toPublicState(nextSession, hasKey ? "live" : "fallback"),
@@ -162,7 +166,8 @@ export async function POST(req: NextRequest) {
       input.message,
       evaluation,
       input.submissionId,
-      fallbackUsed
+      fallbackUsed,
+      input.preferredLanguage
     );
 
     const nextToken = signSessionToken(nextSession);

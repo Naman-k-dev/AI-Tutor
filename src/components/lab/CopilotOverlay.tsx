@@ -12,19 +12,19 @@ import {
   X,
 } from "lucide-react";
 import type { LearnerArrayDraft } from "@/components/lab/ArrayFallback2D";
+import { CompanionStage } from "@/components/lab/CompanionStage";
+import { LiveSpeechCaptions } from "@/components/lab/LiveSpeechCaptions";
 import type { MentorInteractionState } from "@/components/lab/MentorPointCloud";
 import { MisconceptionJourney } from "@/components/lab/MisconceptionJourney";
 import { ReasoningUniverse } from "@/components/lab/ReasoningUniverse";
 import { ReplayControls } from "@/components/lab/ReplayControls";
 import { UnderstandingSummaryPanel } from "@/components/lab/UnderstandingSummaryPanel";
-import type { MidwayPreferences } from "@/lib/preferences";
+import type { ActiveSpeechState } from "@/hooks/useSpeechSynthesis";
+import type {
+  CompanionPreference,
+  MidwayPreferences,
+} from "@/lib/preferences";
 import type { ReplayStep, TutorPublicState } from "@/lib/tutor-schemas";
-
-const MentorPointCloud = dynamic(
-  () =>
-    import("@/components/lab/MentorPointCloud").then((m) => m.MentorPointCloud),
-  { ssr: false }
-);
 
 const LabCanvas = dynamic(
   () => import("@/components/lab/LabCanvas").then((m) => m.LabCanvas),
@@ -86,6 +86,14 @@ interface CopilotOverlayProps {
   onToggleNarration: () => void;
   onStopNarration: () => void;
   onActionNotice: (msg: string) => void;
+  onSwitchCompanion: (companion: CompanionPreference) => void;
+  openingQuestionText: string;
+  activeSpeech: ActiveSpeechState | null;
+  wordRange: { start: number; end: number } | null;
+  speechIsPaused: boolean;
+  onPauseSpeech: () => void;
+  onResumeSpeech: () => void;
+  onStopSpeech: () => void;
 }
 
 export function CopilotOverlay({
@@ -136,6 +144,14 @@ export function CopilotOverlay({
   onToggleNarration,
   onStopNarration,
   onActionNotice,
+  onSwitchCompanion,
+  openingQuestionText,
+  activeSpeech,
+  wordRange,
+  speechIsPaused,
+  onPauseSpeech,
+  onResumeSpeech,
+  onStopSpeech,
 }: CopilotOverlayProps) {
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
@@ -268,8 +284,38 @@ export function CopilotOverlay({
       <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-12">
         {/* Embodied Mentor Stage */}
         <div className="flex flex-col gap-3 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] px-2.5 py-1.5">
+            <span className="font-mono-num text-[10px] uppercase tracking-wider text-[var(--mw-on-surface-muted)]">
+              Companion
+            </span>
+            <div className="flex items-center gap-1" role="group" aria-label="Copilot companion switcher">
+              {(
+                [
+                  { id: "midway", label: "MIDWAY" },
+                  { id: "atlas", label: "ATLAS" },
+                  { id: "minimal", label: "Minimal" },
+                ] as Array<{ id: CompanionPreference; label: string }>
+              ).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onSwitchCompanion(c.id)}
+                  aria-pressed={preferences.companion === c.id}
+                  className={`cursor-pointer rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    preferences.companion === c.id
+                      ? "border-[var(--mw-primary)] bg-[var(--mw-primary)] text-[var(--mw-on-primary)]"
+                      : "border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="h-[260px] w-full overflow-hidden rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] sm:h-[380px] lg:h-[440px]">
-            <MentorPointCloud
+            <CompanionStage
+              companion={preferences.companion}
               reducedMotion={effectiveReducedMotion}
               mentorState={mentorState}
               micLevel={micLevel}
@@ -277,8 +323,22 @@ export function CopilotOverlay({
               focusIndex={focusIndex}
               theme={resolvedTheme}
               graphicsQuality={preferences.graphicsQuality}
+              atlasAccent={preferences.atlasAccent}
+              atlasMotionIntensity={preferences.atlasMotionIntensity}
             />
           </div>
+
+          {preferences.captionsEnabled && activeSpeech && (
+            <LiveSpeechCaptions
+              activeSpeech={activeSpeech}
+              wordRange={wordRange}
+              isPaused={speechIsPaused}
+              onPause={onPauseSpeech}
+              onResume={onResumeSpeech}
+              onStop={onStopSpeech}
+              variant="copilot"
+            />
+          )}
 
           <ReasoningUniverse tutorState={tutorState} />
         </div>
@@ -325,8 +385,8 @@ export function CopilotOverlay({
             aria-label="Copilot Live Transcript"
           >
             {(!tutorState || tutorState.messages.length === 0) && (
-              <p className="text-xs text-[var(--mw-on-surface-muted)]">
-                Opening Prompt: Explain how Binary Search locates 31 in [3, 8, 12, 17, 23, 31, 38, 42, 56]—state initial low/high, each mid index and value, boundary updates, final index, and middle elements inspected.
+              <p dir="auto" className="text-xs text-[var(--mw-on-surface-muted)]">
+                Opening Prompt: {openingQuestionText}
               </p>
             )}
             {tutorState?.messages.map((m) => (

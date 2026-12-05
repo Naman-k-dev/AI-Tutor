@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { convertStructuredTraceToText } from "@/components/lab/StructuredTraceBuilder";
 import {
+  getLocalizedCanonicalExplanation,
+  getLocalizedClarifyFallback,
+  getLocalizedOpeningQuestion,
+  getLocalizedRedirect,
+  getLocalizedSafeHint,
+} from "@/lib/multilingual";
+import {
   DEFAULT_PREFERENCES,
   parsePreferencesSnapshot,
 } from "@/lib/preferences";
 import { buildAuthorizedLearningReportMarkdown } from "@/lib/report-export";
+import {
+  classifyVoiceGender,
+  prepareSpeechPresentation,
+  selectBestVoiceForLanguage,
+} from "@/lib/voice-engine";
 import { evaluateWithDeterministicFallback } from "@/lib/server/fallback-evaluator";
 import {
   evaluateLearnerTurn,
@@ -985,5 +997,152 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
       JSON.stringify({ autoSpeakReplies: "always" })
     );
     expect(invalid.autoSpeakReplies).toBe(false);
+  });
+
+  it("32.VoiceEngine: Verifiable voice gender classification and strict missing Hindi voice honesty", () => {
+    expect(classifyVoiceGender("Microsoft Prabhat - Hindi (India)")).toBe("male");
+    expect(classifyVoiceGender("Lekha", "com.apple.voice.compact.hi-IN.Lekha")).toBe("female");
+    expect(classifyVoiceGender("Google Generic Voice 1")).toBe("unknown");
+
+    const englishOnlyVoices = [
+      {
+        voiceURI: "en-us-sam",
+        name: "Samantha",
+        lang: "en-US",
+        verifiedGender: "female" as const,
+      },
+    ];
+    const hiMissing = selectBestVoiceForLanguage(englishOnlyVoices, "hi");
+    expect(hiMissing.missingHindiVoice).toBe(true);
+    expect(hiMissing.voice).toBeNull();
+    expect(hiMissing.notice).toMatch(/No compatible Hindi/i);
+
+    const hiOverride = selectBestVoiceForLanguage(englishOnlyVoices, "hi", {
+      selectedVoiceURI: "en-us-sam",
+      allowHindiFallbackOverride: true,
+    });
+    expect(hiOverride.missingHindiVoice).toBe(true);
+    expect(hiOverride.voice?.name).toBe("Samantha");
+
+    const hindiVoices = [
+      {
+        voiceURI: "hi-in-lekha",
+        name: "Lekha",
+        lang: "hi-IN",
+        verifiedGender: "female" as const,
+      },
+    ];
+    const noMaleHi = selectBestVoiceForLanguage(hindiVoices, "hi", {
+      genderPref: "male",
+    });
+    expect(noMaleHi.missingHindiVoice).toBe(false);
+    expect(noMaleHi.voice?.name).toBe("Lekha");
+    expect(noMaleHi.notice).toMatch(/No verified male Hindi voice/i);
+  });
+
+  it("33.VoiceEngine: Hinglish speech preparation preserves numbers and math while preparing phonetic Devanagari", () => {
+    const hinglish =
+      "Pehle low = 0 aur high = 8 lo, mid = 4 par 23 < 31 hai, isliye index 5 par target mil jata hai.";
+    const withHindiVoice = prepareSpeechPresentation(hinglish, "hinglish", true);
+    expect(withHindiVoice.displayText).toBe(hinglish);
+    expect(withHindiVoice.usesTransliteration).toBe(true);
+    expect(withHindiVoice.speechText).toContain("low = 0");
+    expect(withHindiVoice.speechText).toContain("high = 8");
+    expect(withHindiVoice.speechText).toContain("23 < 31");
+    expect(withHindiVoice.speechText).toContain("पहल");
+
+    const withoutHindiVoice = prepareSpeechPresentation(hinglish, "hinglish", false);
+    expect(withoutHindiVoice.usesTransliteration).toBe(false);
+    expect(withoutHindiVoice.speechText).toBe(hinglish);
+  });
+
+  it("34.Multilingual: Hindi & Hinglish prompts, redirects, clarifications, hints, and worked solution localize cleanly without leaking", () => {
+    expect(getLocalizedOpeningQuestion("hi")).toMatch(/[\u0900-\u097F]/);
+    expect(getLocalizedOpeningQuestion("hinglish")).toContain("dhoondhta");
+
+    const hiHint = getLocalizedSafeHint(1, ["incomplete_reasoning"], "hi");
+    const hgHint = getLocalizedSafeHint(1, ["incorrect_boundary_update"], "hinglish");
+    expect(hiHint).toMatch(/[\u0900-\u097F]/);
+    expect(hgHint.toLowerCase()).toContain("mid");
+    expect(detectAnswerLeak(hiHint, "hint")).toBe(false);
+    expect(detectAnswerLeak(hgHint, "hint")).toBe(false);
+
+    expect(getLocalizedClarifyFallback("hi")).toMatch(/[\u0900-\u097F]/);
+    expect(getLocalizedRedirect("off_topic", "hinglish")).toContain("Binary Search");
+    expect(getLocalizedCanonicalExplanation("hi")).toContain("low = 0");
+    expect(getLocalizedCanonicalExplanation("hinglish")).toContain("Iteration 3");
+  });
+
+  it("35.Preferences: Companion, ATLAS accent/motion, Voice Studio rate/pitch, and per-language voices parse & recover cleanly", () => {
+    const saved = parsePreferencesSnapshot(
+      JSON.stringify({
+        companion: "atlas",
+        atlasAccent: "ice_blue",
+        atlasMotionIntensity: "calm",
+        speechRate: 1.5,
+        speechPitch: 1.1,
+        dictationLocale: "hi-IN",
+        captionsEnabled: false,
+        allowHindiFallbackOverride: true,
+        voiceByLang: {
+          hi: { voiceURI: "hi-voice-1", gender: "female" },
+          hinglish: { voiceURI: "en-in-voice", gender: "male" },
+        },
+      })
+    );
+    expect(saved.companion).toBe("atlas");
+    expect(saved.atlasAccent).toBe("ice_blue");
+    expect(saved.atlasMotionIntensity).toBe("calm");
+    expect(saved.speechRate).toBe(1.5);
+    expect(saved.speechPitch).toBe(1.1);
+    expect(saved.dictationLocale).toBe("hi-IN");
+    expect(saved.captionsEnabled).toBe(false);
+    expect(saved.allowHindiFallbackOverride).toBe(true);
+    expect(saved.voiceByLang.hi).toEqual({
+      voiceURI: "hi-voice-1",
+      gender: "female",
+    });
+    expect(saved.voiceByLang.hinglish).toEqual({
+      voiceURI: "en-in-voice",
+      gender: "male",
+    });
+
+    const invalid = parsePreferencesSnapshot(
+      JSON.stringify({
+        companion: "unknown_bot",
+        atlasAccent: "neon_pink",
+        speechRate: 99,
+        speechPitch: 3,
+      })
+    );
+    expect(invalid.companion).toBe("midway");
+    expect(invalid.atlasAccent).toBe("sage");
+    expect(invalid.speechRate).toBe(1);
+    expect(invalid.speechPitch).toBe(1);
+  });
+
+  it("36.Multilingual State Machine: Hindi reveal and Hinglish clarification preserve all tutoring quotas", () => {
+    const hiRevealed = applyRevealAction(createInitialSession(), "sub-hi-rev", "hi");
+    expect(hiRevealed.completed).toBe(true);
+    expect(hiRevealed.messages.at(-1)?.content).toMatch(/[\u0900-\u097F]/);
+
+    const hgClarify = applyEvaluationTurn(
+      createInitialSession(),
+      "Can you clarify what mid means?",
+      makeEval({
+        inputType: "help_request",
+        assessment: "insufficient",
+        suggestedAction: "clarify",
+        tutorMessage: "",
+        nextStep: "",
+      }),
+      "sub-hg-clarify",
+      false,
+      "hinglish"
+    );
+    expect(hgClarify.turnCount).toBe(1);
+    expect(hgClarify.clarificationUsed).toBe(true);
+    expect(toPublicState(hgClarify, "live").maxHints).toBe(1);
+    expect(hgClarify.messages.at(-1)?.content.toLowerCase()).toContain("low");
   });
 });

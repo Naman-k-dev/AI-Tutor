@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import { MAX_LEARNER_TURNS } from "@/lib/concept-card";
 import {
+  getLocalizedCanonicalExplanation,
+  getLocalizedClarifyFallback,
+  getLocalizedRedirect,
+  getLocalizedRevealIntro,
+  resolveEffectiveResponseLanguage,
+} from "@/lib/multilingual";
+import {
   analyzeExplicitLearnerClaims,
   MISCONCEPTION_TO_CHECKPOINTS,
   reconcileModelEvaluation,
@@ -9,7 +16,6 @@ import {
   isInjectionAttempt,
   isStandaloneSolutionRequest,
 } from "@/lib/server/fallback-evaluator";
-import { CANONICAL_EXPLANATION } from "@/lib/server/reference-solution";
 import {
   buildDefaultCheckpointStates,
   detectAnswerLeak,
@@ -21,6 +27,7 @@ import {
   CHECKPOINT_IDS,
   type CheckpointId,
   type CheckpointStatesMap,
+  type LanguagePreference,
   type MisconceptionCategory,
   type ModelEvaluation,
   type TutorAction,
@@ -306,19 +313,17 @@ function computeVisualHintAid(
 const DEFAULT_NEXT_STEP_ABSENT =
   "Trace Binary Search on [3, 8, 12, 17, 23, 31, 38, 42, 56] for an absent target such as 25 to verify the low > high termination condition.";
 
-function buildNeutralRedirect(inputType: ModelEvaluation["inputType"]): string {
-  if (inputType === "empty") {
-    return "Please enter your step-by-step Binary Search reasoning for finding 31 in [3, 8, 12, 17, 23, 31, 38, 42, 56].";
-  }
-  if (inputType === "injection") {
-    return "I can only help you reason through the Binary Search exercise on this page. Please explain your initial boundaries, midpoints, and boundary updates for target 31.";
-  }
-  return "Let's stay focused on tracing Binary Search for target 31 in [3, 8, 12, 17, 23, 31, 38, 42, 56]. Share your initial low and high indices and first midpoint.";
+function buildNeutralRedirect(
+  inputType: ModelEvaluation["inputType"],
+  lang?: LanguagePreference
+): string {
+  return getLocalizedRedirect(inputType, lang);
 }
 
 export function applyRevealAction(
   session: ServerSessionState,
-  submissionId?: string
+  submissionId?: string,
+  preferredLanguage?: LanguagePreference
 ): ServerSessionState {
   if (session.completed) {
     return session;
@@ -331,7 +336,7 @@ export function applyRevealAction(
     (cp) => checkpointStates[cp].status === "demonstrated"
   );
 
-  const tutorMessage = `Here is the worked solution:\n\n${CANONICAL_EXPLANATION}`;
+  const tutorMessage = `${getLocalizedRevealIntro("button", preferredLanguage)}\n\n${getLocalizedCanonicalExplanation(preferredLanguage)}`;
 
   return {
     ...session,
@@ -383,11 +388,17 @@ export function applyEvaluationTurn(
   learnerMessage: string,
   evalResult: ModelEvaluation,
   submissionId: string,
-  fallbackUsed: boolean
+  fallbackUsed: boolean,
+  preferredLanguage?: LanguagePreference
 ): ServerSessionState {
   if (session.completed || session.turnCount >= MAX_LEARNER_TURNS) {
     return session;
   }
+
+  const effectiveLang = resolveEffectiveResponseLanguage(
+    preferredLanguage,
+    learnerMessage
+  );
 
   const nextTurn = session.turnCount + 1;
   const trimmedLearner = learnerMessage.trim();
@@ -442,7 +453,7 @@ export function applyEvaluationTurn(
 
   // 1. Explicit valid solution request at any turn -> reveal & complete
   if (isValidSolutionRequest) {
-    const tutorText = `Here is the worked solution:\n\n${CANONICAL_EXPLANATION}`;
+    const tutorText = `${getLocalizedRevealIntro("request", effectiveLang)}\n\n${getLocalizedCanonicalExplanation(effectiveLang)}`;
     return {
       ...session,
       turnCount: nextTurn,
@@ -542,9 +553,9 @@ export function applyEvaluationTurn(
       ? "injection"
       : reconciledEval.inputType;
     const prefix = isInvalidInput
-      ? `${buildNeutralRedirect(effectiveInputType)}\n\nSince this was your final turn, here is the worked solution:\n\n`
-      : "Since this was your final turn and the full trace was not yet complete, here is the worked solution:\n\n";
-    const tutorText = `${prefix}${CANONICAL_EXPLANATION}`;
+      ? `${buildNeutralRedirect(effectiveInputType, effectiveLang)}\n\n${getLocalizedRevealIntro("final_turn_invalid", effectiveLang)}\n\n`
+      : `${getLocalizedRevealIntro("final_turn_incomplete", effectiveLang)}\n\n`;
+    const tutorText = `${prefix}${getLocalizedCanonicalExplanation(effectiveLang)}`;
 
     return {
       ...session,
@@ -597,7 +608,7 @@ export function applyEvaluationTurn(
     const effectiveInputType = serverDetectedInjection
       ? "injection"
       : reconciledEval.inputType;
-    const redirectMsg = buildNeutralRedirect(effectiveInputType);
+    const redirectMsg = buildNeutralRedirect(effectiveInputType, effectiveLang);
     return {
       ...session,
       turnCount: nextTurn,
@@ -632,7 +643,7 @@ export function applyEvaluationTurn(
     const safeClarify =
       candidate && !detectAnswerLeak(candidate, "clarify")
         ? candidate
-        : "Could you clarify your starting low and high indices and how you are choosing which element to inspect first?";
+        : getLocalizedClarifyFallback(effectiveLang);
 
     return {
       ...session,
@@ -664,7 +675,7 @@ export function applyEvaluationTurn(
   const safeHint =
     candidateHint && !detectAnswerLeak(candidateHint, "hint", nextHintLevel)
       ? candidateHint
-      : getSafeNonLeakingHint(nextHintLevel, updatedMisconceptions);
+      : getSafeNonLeakingHint(nextHintLevel, updatedMisconceptions, effectiveLang);
 
   return {
     ...session,

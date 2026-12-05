@@ -645,4 +645,237 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
       2
     );
   });
+
+  test("21.ATLAS: Switching companions MIDWAY <-> ATLAS <-> Minimal preserves active run & works in Copilot", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    // Turn 1 with learner reasoning + draft before switching
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill("Initially low = 0 and high = 8.");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("turn-counter")).toHaveText("TURN 1/3");
+
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill("Next mid = 4 gives 23.");
+
+    // Switch quickly from MIDWAY -> ATLAS -> Minimal -> ATLAS
+    await page
+      .getByRole("group", { name: "Quick companion switcher" })
+      .getByRole("button", { name: "ATLAS" })
+      .click();
+    await expect(page.getByTestId("companion-telemetry-label")).toHaveText(
+      "ATLAS · 3D HUMANOID"
+    );
+    await expect(page.getByTestId("turn-counter")).toHaveText("TURN 1/3");
+    await expect(
+      page.getByLabel("Your Binary Search explanation")
+    ).toHaveValue("Next mid = 4 gives 23.");
+
+    await page
+      .getByRole("group", { name: "Quick companion switcher" })
+      .getByRole("button", { name: "Minimal" })
+      .click();
+    await expect(page.getByTestId("minimal-companion-stage")).toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toHaveText("TURN 1/3");
+
+    // Verify switching in Preferences & Copilot Mode also persists & preserves session
+    await page.getByRole("button", { name: "Enter Copilot Mode" }).click();
+    const copilotDialog = page.getByRole("dialog", {
+      name: "Immersive Copilot Mode",
+    });
+    await expect(copilotDialog).toBeVisible();
+    await copilotDialog
+      .getByRole("group", { name: "Copilot companion switcher" })
+      .getByRole("button", { name: "ATLAS" })
+      .click();
+    await expect(copilotDialog.getByText("TURN 1/3")).toBeVisible();
+    await page.getByRole("button", { name: "Exit Copilot Mode" }).click();
+    await expect(page.getByTestId("companion-telemetry-label")).toHaveText(
+      "ATLAS · 3D HUMANOID"
+    );
+  });
+
+  test("22.Multilingual: Selecting Hindi localizes opening prompt and solution reveal cleanly", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    await page.getByRole("button", { name: "Open workspace preferences" }).click();
+    await page
+      .getByRole("group", { name: "Tutoring language" })
+      .getByRole("button", { name: "Hindi" })
+      .click();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    await expect(page.getByText(/कैसे खोजता है/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Show Solution" }).click();
+    await expect(page.getByTestId("understanding-label")).toBeVisible();
+    await expect(page.getByText(/मानक हल/)).toBeVisible();
+  });
+
+  test("23.VoiceStudio: Displays verified genders, warns on missing Hindi voice, previews with Stop & Live Captions", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const log: Array<{ text: string; rate: number; pitch: number; lang: string }> = [];
+      (window as unknown as Record<string, unknown>).__ttsCalls = log;
+      class MockUtterance {
+        text: string;
+        lang = "";
+        rate = 1;
+        pitch = 1;
+        voice: { voiceURI: string; name: string; lang: string } | null = null;
+        onstart: (() => void) | null = null;
+        onpause: (() => void) | null = null;
+        onresume: (() => void) | null = null;
+        onboundary: ((ev: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(t: string) {
+          this.text = t;
+        }
+      }
+      (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
+        MockUtterance;
+      const mockVoices = [
+        { voiceURI: "en-us-samantha", name: "Samantha", lang: "en-US" },
+        { voiceURI: "en-in-rishi", name: "Rishi", lang: "en-IN" },
+      ];
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => mockVoices,
+          speak: (u: MockUtterance) => {
+            log.push({ text: u.text, rate: u.rate, pitch: u.pitch, lang: u.lang });
+            u.onstart?.();
+            u.onboundary?.({ charIndex: 0, charLength: 5 });
+          },
+          cancel: () => {},
+          pause: () => {},
+          resume: () => {},
+        },
+        configurable: true,
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    await page.getByRole("button", { name: "Open workspace preferences" }).click();
+
+    // Check honest verified gender labels in dropdown
+    const select = page.getByLabel("Mentor voice");
+    await expect(select).toContainText("Samantha (en-US) · Female");
+    await expect(select).toContainText("Rishi (en-IN) · Male");
+
+    // Switch to Hindi with zero hi-IN voices -> honest warning shown
+    await page
+      .getByRole("group", { name: "Tutoring language" })
+      .getByRole("button", { name: "Hindi" })
+      .click();
+    await expect(page.getByTestId("voice-availability-notice")).toContainText(
+      /No compatible Hindi/i
+    );
+
+    // Switch to English, set speed 1.5x and pitch 1.1 Bright, Preview Voice
+    await page
+      .getByRole("group", { name: "Tutoring language" })
+      .getByRole("button", { name: "English" })
+      .click();
+    await page
+      .getByRole("group", { name: "Read-aloud speed" })
+      .getByRole("button", { name: "1.5×" })
+      .click();
+    await page
+      .getByRole("group", { name: "Voice pitch" })
+      .getByRole("button", { name: "1.1 Bright" })
+      .click();
+
+    await page.getByTestId("voice-preview-btn").click();
+    await expect(page.getByTestId("voice-stop-preview-btn")).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    // Live Captions visible in workspace while speaking
+    await expect(page.getByTestId("live-speech-captions")).toBeVisible();
+    await expect(page.getByTestId("live-speech-captions")).toContainText(
+      "Hello, I am your MIDWAY learning companion."
+    );
+
+    const calls = await page.evaluate(
+      () => (window as unknown as Record<string, Array<{ rate: number; pitch: number }>>).__ttsCalls ?? []
+    );
+    expect(calls[0]?.rate).toBe(1.5);
+    expect(calls[0]?.pitch).toBe(1.1);
+  });
+
+  test("24.HinglishSpeech: Uses Devanagari speechText for Hindi voice while captions display clean Roman Hinglish", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const log: Array<{ text: string; lang: string }> = [];
+      (window as unknown as Record<string, unknown>).__hgTtsCalls = log;
+      class MockUtterance {
+        text: string;
+        lang = "";
+        rate = 1;
+        pitch = 1;
+        voice: unknown = null;
+        onstart: (() => void) | null = null;
+        onpause: (() => void) | null = null;
+        onresume: (() => void) | null = null;
+        onboundary: ((ev: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(t: string) {
+          this.text = t;
+        }
+      }
+      (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
+        MockUtterance;
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => [
+            { voiceURI: "hi-in-lekha", name: "Lekha", lang: "hi-IN" },
+          ],
+          speak: (u: MockUtterance) => {
+            log.push({ text: u.text, lang: u.lang });
+            u.onstart?.();
+            u.onboundary?.({ charIndex: 0 });
+          },
+          cancel: () => {},
+          pause: () => {},
+          resume: () => {},
+        },
+        configurable: true,
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+
+    await page.getByRole("button", { name: "Open workspace preferences" }).click();
+    await page
+      .getByRole("group", { name: "Tutoring language" })
+      .getByRole("button", { name: "Hinglish" })
+      .click();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    await page.getByRole("button", { name: "Read opening question aloud" }).click();
+    await expect(page.getByTestId("live-speech-captions")).toContainText(
+      /Explain karo ki Binary Search/
+    );
+
+    const hgCalls = await page.evaluate(
+      () => (window as unknown as Record<string, Array<{ text: string; lang: string }>>).__hgTtsCalls ?? []
+    );
+    expect(hgCalls[0]?.lang).toBe("hi-IN");
+    expect(hgCalls[0]?.text).toMatch(/[\u0900-\u097F]/);
+    expect(hgCalls[0]?.text).toContain("31");
+  });
 });
