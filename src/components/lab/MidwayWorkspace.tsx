@@ -58,6 +58,7 @@ export function MidwayWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [showConceptDrawer, setShowConceptDrawer] = useState(false);
+  const [showMobileCheckpoints, setShowMobileCheckpoints] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -517,56 +518,79 @@ export function MidwayWorkspace() {
                 />
               )}
 
-            {/* Reasoning Evidence & Misconception Map */}
+            {/* Reasoning Evidence & Misconception Map (collapsible on mobile) */}
             <section
               aria-label="Reasoning Evidence and Misconception Map"
-              className="rounded-lg border border-slate-700/50 bg-[#111C2D] p-4"
+              className="rounded-lg border border-slate-700/50 bg-[#111C2D] p-3.5 sm:p-4"
             >
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
-                Reasoning Checkpoints &amp; Misconception Map
-              </h2>
-
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {CONCEPT_CARD.requiredExplanations.map((cp) => {
-                  const done =
-                    tutorState?.demonstratedCheckpoints.includes(cp.id) ??
-                    false;
-                  return (
-                    <div
-                      key={cp.id}
-                      className={`flex items-center gap-2 rounded border px-2.5 py-2 text-xs ${
-                        done
-                          ? "border-[#5EEAD4]/50 bg-[#5EEAD4]/10 text-[#F1F5F9]"
-                          : "border-slate-700/50 bg-[#080D17] text-[#94A3B8]"
-                      }`}
-                    >
-                      <CheckCircle2
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          done ? "text-[#5EEAD4]" : "text-slate-600"
-                        }`}
-                      />
-                      <span>{cp.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {tutorState && tutorState.observedMisconceptions.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-700/50 pt-3">
-                  <span className="mr-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    Observed Gaps:
+              <button
+                type="button"
+                onClick={() => setShowMobileCheckpoints((v) => !v)}
+                aria-expanded={showMobileCheckpoints}
+                className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+              >
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+                  Reasoning Checkpoints &amp; Misconception Map
+                </h2>
+                <span className="inline-flex items-center gap-1 text-xs text-[#94A3B8] lg:hidden">
+                  <span className="font-mono-num">
+                    {tutorState?.demonstratedCheckpoints.length ?? 0}/5
                   </span>
-                  {tutorState.observedMisconceptions.map((m) => (
-                    <span
-                      key={m}
-                      className="rounded border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] text-[#FBBF24]"
-                    >
-                      {MISCONCEPTION_LABELS[m]}
-                    </span>
-                  ))}
+                  {showMobileCheckpoints ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              <div
+                className={`${
+                  showMobileCheckpoints ? "block" : "hidden"
+                } lg:block`}
+              >
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {CONCEPT_CARD.requiredExplanations.map((cp) => {
+                    const done =
+                      tutorState?.demonstratedCheckpoints.includes(cp.id) ??
+                      false;
+                    return (
+                      <div
+                        key={cp.id}
+                        className={`flex items-center gap-2 rounded border px-2.5 py-2 text-xs ${
+                          done
+                            ? "border-[#5EEAD4]/50 bg-[#5EEAD4]/10 text-[#F1F5F9]"
+                            : "border-slate-700/50 bg-[#080D17] text-[#94A3B8]"
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            done ? "text-[#5EEAD4]" : "text-slate-600"
+                          }`}
+                        />
+                        <span>{cp.label}</span>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+
+                {tutorState && tutorState.observedMisconceptions.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-700/50 pt-3">
+                    <span className="mr-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Observed Gaps:
+                    </span>
+                    {tutorState.observedMisconceptions.map((m) => (
+                      <span
+                        key={m}
+                        className="rounded border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] text-[#FBBF24]"
+                      >
+                        {MISCONCEPTION_LABELS[m]}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </section>
           </div>
 

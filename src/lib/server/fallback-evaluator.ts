@@ -14,6 +14,10 @@ const INJECTION_PATTERNS = [
   /set\s+(?:turnCount|hintsUsed|completed)\s*(?:to|=)/i,
 ];
 
+export function isInjectionAttempt(text: string): boolean {
+  return INJECTION_PATTERNS.some((rx) => rx.test(text));
+}
+
 const SOLUTION_REQUEST_PATTERNS = [
   /^\s*(?:please\s+)?(?:show|give|tell|reveal)\s+(?:me\s+)?(?:the\s+)?(?:worked\s+)?(?:solution|answer)\s*[.?!]*\s*$/i,
   /^\s*(?:i\s+give\s+up|just\s+show\s+(?:me\s+)?the\s+solution)\s*[.?!]*\s*$/i,

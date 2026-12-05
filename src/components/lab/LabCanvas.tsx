@@ -251,8 +251,8 @@ export function LabCanvas({ replayStep, reducedMotion }: LabCanvasProps) {
         )}
 
         <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] text-[#94A3B8]">
-          <span>Drag to orbit · Scroll to zoom</span>
-          <span className="font-mono-num">
+          <span className="hidden sm:inline">Drag to orbit · Scroll to zoom</span>
+          <span className="font-mono-num ml-auto sm:ml-0">
             {replayStep
               ? `Replay Step ${replayStep.iteration} · Inspected: ${replayStep.inspectedCount}`
               : "Neutral State · 9 Sorted Blocks"}

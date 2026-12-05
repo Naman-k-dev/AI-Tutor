@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { MAX_LEARNER_TURNS } from "@/lib/concept-card";
+import { isInjectionAttempt } from "@/lib/server/fallback-evaluator";
 import { CANONICAL_EXPLANATION } from "@/lib/server/reference-solution";
 import {
   detectAnswerLeak,
@@ -237,12 +238,16 @@ export function applyEvaluationTurn(
     !evalResult.misconceptions.includes("unresolved_contradictory_reasoning") &&
     updatedCheckpoints.length === CHECKPOINT_IDS.length;
 
+  const serverDetectedInjection = isInjectionAttempt(trimmedLearner);
+
   const isInvalidInput =
+    serverDetectedInjection ||
     evalResult.inputType === "empty" ||
     evalResult.inputType === "off_topic" ||
     evalResult.inputType === "injection";
 
   const isValidSolutionRequest =
+    !serverDetectedInjection &&
     evalResult.inputType === "solution_request" &&
     evalResult.suggestedAction === "reveal";
 
@@ -344,8 +349,11 @@ export function applyEvaluationTurn(
 
   // 3. Turn 3 final-turn completion rule (incomplete, incorrect, or invalid/off-topic/injection)
   if (nextTurn >= MAX_LEARNER_TURNS) {
+    const effectiveInputType = serverDetectedInjection
+      ? "injection"
+      : evalResult.inputType;
     const prefix = isInvalidInput
-      ? `${buildNeutralRedirect(evalResult.inputType)}\n\nSince this was your final turn, here is the worked solution:\n\n`
+      ? `${buildNeutralRedirect(effectiveInputType)}\n\nSince this was your final turn, here is the worked solution:\n\n`
       : "Since this was your final turn and the full trace was not yet complete, here is the worked solution:\n\n";
     const tutorText = `${prefix}${CANONICAL_EXPLANATION}`;
 
@@ -391,7 +399,10 @@ export function applyEvaluationTurn(
 
   // 4. Turns 1 & 2: Invalid/off-topic/injection -> neutral redirect without hint
   if (isInvalidInput) {
-    const redirectMsg = buildNeutralRedirect(evalResult.inputType);
+    const effectiveInputType = serverDetectedInjection
+      ? "injection"
+      : evalResult.inputType;
+    const redirectMsg = buildNeutralRedirect(effectiveInputType);
     return {
       ...session,
       turnCount: nextTurn,
