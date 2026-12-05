@@ -719,4 +719,259 @@ describe("MIDWAY Tutoring State Machine & Security", () => {
     expect(invalid.speechRate).toBe(DEFAULT_PREFERENCES.speechRate);
     expect(invalid.voiceURI).toBe(DEFAULT_PREFERENCES.voiceURI);
   });
+
+  it("26.QA-B: Correct final index with incorrect low = 4 invalidates boundary_updates and blocks completion", async () => {
+    const learnerWithLow4 =
+      "Start with low = 0 and high = 8. Mid = 4 (array[4] = 23 < 31) so set low = 4. " +
+      "Then mid = 6 (38 > 31) so set high = 5. Then mid = 5 finds 31 at index 5 after 3 inspections.";
+
+    const fallbackRes = evaluateWithDeterministicFallback(
+      {
+        nextTurnNumber: 1,
+        hintsUsed: 0,
+        clarificationUsed: false,
+        permittedActions: ["complete", "clarify", "hint", "redirect", "reveal"],
+        nextHintLevel: 1,
+        demonstratedCheckpoints: [],
+        observedMisconceptions: [],
+        previousTutorMessages: [],
+        history: [],
+      },
+      learnerWithLow4
+    );
+    expect(fallbackRes.assessment).not.toBe("correct");
+    expect(fallbackRes.misconceptions).toContain("incorrect_boundary_update");
+    expect(fallbackRes.missingCheckpoints).toContain("boundary_updates");
+    expect(
+      fallbackRes.evidence.some((e) => e.checkpoint === "boundary_updates")
+    ).toBe(false);
+
+    // Even if a mocked LLM wrongly marks all 5 verified & "correct", deterministic reconciliation + repair blocks false positive
+    const overgenerousMock: GeminiClientLike = {
+      generateJson: vi.fn().mockResolvedValue(
+        JSON.stringify(
+          makeEval({
+            assessment: "correct",
+            misconceptions: [],
+            missingCheckpoints: [],
+            suggestedAction: "complete",
+            tutorMessage: "Great job!",
+            evidence: CHECKPOINT_IDS.map((checkpoint) => ({
+              checkpoint,
+              quote: "full",
+            })),
+          })
+        )
+      ),
+    };
+    const evaluated = await evaluateLearnerTurn(
+      {
+        nextTurnNumber: 1,
+        hintsUsed: 0,
+        clarificationUsed: false,
+        permittedActions: ["complete", "clarify", "hint", "redirect", "reveal"],
+        nextHintLevel: 1,
+        demonstratedCheckpoints: [],
+        observedMisconceptions: [],
+        previousTutorMessages: [],
+        history: [],
+      },
+      learnerWithLow4,
+      overgenerousMock
+    );
+    expect(evaluated.evaluation.assessment).not.toBe("correct");
+    expect(evaluated.evaluation.misconceptions).toContain(
+      "incorrect_boundary_update"
+    );
+
+    const s1 = applyEvaluationTurn(
+      createInitialSession(),
+      learnerWithLow4,
+      evaluated.evaluation,
+      "sub-low4",
+      evaluated.fallbackUsed
+    );
+    expect(s1.completed).toBe(false);
+    expect(s1.checkpointStates?.boundary_updates.status).toBe("incorrect");
+    expect(s1.demonstratedCheckpoints).not.toContain("boundary_updates");
+    expect(s1.observedMisconceptions).toContain("incorrect_boundary_update");
+  });
+
+  it("27.QA-C: Correct final index with incorrect high = 6 invalidates boundary_updates and blocks completion", () => {
+    const learnerWithHigh6 =
+      "Start with low = 0, high = 8. Mid = 4 gives 23 < 31 so low = 5. " +
+      "Mid = 6 gives 38 > 31 so high = 6. Finally mid = 5 gives 31 at index 5 after 3 inspections.";
+
+    const fallbackRes = evaluateWithDeterministicFallback(
+      {
+        nextTurnNumber: 1,
+        hintsUsed: 0,
+        clarificationUsed: false,
+        permittedActions: ["complete", "clarify", "hint", "redirect", "reveal"],
+        nextHintLevel: 1,
+        demonstratedCheckpoints: [],
+        observedMisconceptions: [],
+        previousTutorMessages: [],
+        history: [],
+      },
+      learnerWithHigh6
+    );
+    expect(fallbackRes.assessment).not.toBe("correct");
+    expect(fallbackRes.misconceptions).toContain("incorrect_boundary_update");
+    expect(fallbackRes.missingCheckpoints).toContain("boundary_updates");
+
+    const s1 = applyEvaluationTurn(
+      createInitialSession(),
+      learnerWithHigh6,
+      fallbackRes,
+      "sub-high6",
+      true
+    );
+    expect(s1.completed).toBe(false);
+    expect(s1.checkpointStates?.boundary_updates.status).toBe("incorrect");
+    expect(s1.demonstratedCheckpoints).not.toContain("boundary_updates");
+  });
+
+  it("28.QA-D&E: Earlier verified checkpoint contradicted later is invalidated, and valid correction restores verified status", () => {
+    let s = createInitialSession();
+    // Turn 1: Valid initial_bounds + boundary_updates, missing count & final index
+    s = applyEvaluationTurn(
+      s,
+      "low = 0, high = 8, mid = 4 (23 < 31) so low = 5, mid = 6 (38 > 31) so high = 5",
+      makeEval({
+        assessment: "partial",
+        evidence: [
+          { checkpoint: "initial_bounds", quote: "low = 0, high = 8" },
+          { checkpoint: "mid_trace", quote: "mid = 4 (23), mid = 6 (38)" },
+          { checkpoint: "boundary_updates", quote: "low = 5, high = 5" },
+        ],
+        misconceptions: ["incomplete_reasoning"],
+        missingCheckpoints: ["final_index", "inspection_count"],
+      }),
+      "sub-d1",
+      false
+    );
+    expect(s.checkpointStates?.boundary_updates.status).toBe("demonstrated");
+    expect(s.demonstratedCheckpoints).toContain("boundary_updates");
+
+    // Turn 2 (QA-D): Contradictory claim invalidates previously verified boundary_updates
+    s = applyEvaluationTurn(
+      s,
+      "Actually wait, after mid = 4 set low = 4 instead.",
+      makeEval({
+        assessment: "incorrect",
+        evidence: [],
+        misconceptions: ["incorrect_boundary_update"],
+        missingCheckpoints: ["boundary_updates", "final_index", "inspection_count"],
+      }),
+      "sub-d2",
+      false
+    );
+    expect(s.checkpointStates?.boundary_updates.status).toBe("contradicted");
+    expect(s.demonstratedCheckpoints).not.toContain("boundary_updates");
+    expect(s.observedMisconceptions).toContain("incorrect_boundary_update");
+
+    // Turn 3 (QA-E): Valid complete correction restores verified status -> Developing
+    s = applyEvaluationTurn(
+      s,
+      "Sorry, low = 5 (since mid + 1 = 5), high = 5 after mid = 6 (38), mid = 5 finds 31 at index 5 after 3 inspections.",
+      makeEval({
+        assessment: "correct",
+        misconceptions: [],
+        missingCheckpoints: [],
+        suggestedAction: "complete",
+        evidence: CHECKPOINT_IDS.map((checkpoint) => ({
+          checkpoint,
+          quote: "corrected trace",
+        })),
+      }),
+      "sub-d3",
+      false
+    );
+    expect(s.completed).toBe(true);
+    expect(s.checkpointStates?.boundary_updates.status).toBe("demonstrated");
+    expect(s.summary?.label).toBe("Developing");
+    expect(s.summary?.correctedMisconceptions).toContain(
+      "incorrect_boundary_update"
+    );
+  });
+
+  it("29.QA-F&G: Contradictory model fields (verified + misconception, or correct + missing) are reconciled safely", () => {
+    // QA-F: Model returns evidence for boundary_updates AND misconception incorrect_boundary_update
+    const s1 = applyEvaluationTurn(
+      createInitialSession(),
+      "low = 0, high = 8, low = 4",
+      makeEval({
+        assessment: "partial",
+        evidence: [
+          { checkpoint: "initial_bounds", quote: "low = 0, high = 8" },
+          { checkpoint: "boundary_updates", quote: "low = 4" },
+        ],
+        misconceptions: ["incorrect_boundary_update"],
+        missingCheckpoints: ["mid_trace", "final_index", "inspection_count"],
+      }),
+      "sub-f1",
+      false
+    );
+    expect(s1.demonstratedCheckpoints).not.toContain("boundary_updates");
+    expect(s1.checkpointStates?.boundary_updates.status).toBe("incorrect");
+    expect(s1.observedMisconceptions).toContain("incorrect_boundary_update");
+
+    // QA-G: Model returns assessment: "correct" despite missing inspection_count
+    const s2 = applyEvaluationTurn(
+      createInitialSession(),
+      "low = 0, high = 8, low = 5, high = 5, index 5",
+      makeEval({
+        assessment: "correct",
+        evidence: [
+          { checkpoint: "initial_bounds", quote: "low = 0, high = 8" },
+          { checkpoint: "mid_trace", quote: "mids" },
+          { checkpoint: "boundary_updates", quote: "low=5, high=5" },
+          { checkpoint: "final_index", quote: "index 5" },
+        ],
+        misconceptions: [],
+        missingCheckpoints: ["inspection_count"],
+        suggestedAction: "complete",
+      }),
+      "sub-g1",
+      false
+    );
+    expect(s2.completed).toBe(false);
+    expect(s2.checkpointStates?.inspection_count.status).toBe("incomplete");
+    expect(s2.messages.at(-1)?.action).not.toBe("complete");
+  });
+
+  it("30.QA-H&I: Reveal preserves unverified evidence, avoids 'Iteration 1: Iteration 1:', and report matches summary", () => {
+    let s = createInitialSession();
+    s = applyEvaluationTurn(
+      s,
+      "Initial low = 0 and high = 8, and low = 4",
+      makeEval({
+        assessment: "partial",
+        evidence: [{ checkpoint: "initial_bounds", quote: "low = 0 and high = 8" }],
+        misconceptions: ["incorrect_boundary_update"],
+        missingCheckpoints: ["mid_trace", "boundary_updates", "final_index", "inspection_count"],
+      }),
+      "sub-h1",
+      false
+    );
+    s = applyRevealAction(s, "sub-h2");
+    const pub = toPublicState(s, "live");
+
+    expect(pub.solutionRevealed).toBe(true);
+    expect(pub.summary?.label).toBe("Getting Started");
+    expect(pub.checkpointStates?.initial_bounds.status).toBe("demonstrated");
+    expect(pub.checkpointStates?.boundary_updates.status).toBe("incorrect");
+    expect(pub.demonstratedCheckpoints).toEqual(["initial_bounds"]);
+
+    const md = buildAuthorizedLearningReportMarkdown(pub, {
+      generatedAt: "2026-12-05 12:00",
+    });
+    expect(md).toContain("Understanding Label:** Getting Started");
+    expect(md).toContain("Initial low and high boundaries:** Demonstrated");
+    expect(md).toContain("Boundary updates after each comparison:** Incorrect");
+    expect(md).toContain("low = 0 and high = 8");
+    expect(md).not.toContain("Iteration 1: Iteration 1:");
+    expect(md).toContain("Tutor-Revealed, Not Learner-Demonstrated");
+  });
 });

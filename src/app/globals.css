@@ -83,3 +83,16 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 130, 110, 0.45);
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .no-print,
+  [data-webgl-region="threejs-particle-mentor"],
+  .film-grain-overlay {
+    display: none !important;
+  }
+}

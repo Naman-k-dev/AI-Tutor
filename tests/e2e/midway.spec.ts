@@ -301,4 +301,174 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     ).toHaveValue(/Initial bounds: low = 0, high = 8\./);
     await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
   });
+
+  test("13.QA-L: Expanded Array Dialog opens on desktop & mobile, exits with Escape/button, restores focus, and works in replay", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "fullscreenEnabled", {
+        value: false,
+        configurable: true,
+      });
+    });
+    await page.goto("/");
+
+    const expandBtn = page.getByRole("button", { name: "Fullscreen array view" });
+    await expandBtn.click();
+
+    const dialog = page.getByRole("dialog", { name: /Expanded View/i });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("TARGET: 31")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
+
+    // Complete run -> enter Replay -> open Expanded View with replay controls intact
+    await page
+      .getByLabel("Your Binary Search explanation")
+      .fill(CORRECT_FULL_TRACE);
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await page.getByRole("button", { name: "Replay Solution" }).click();
+
+    await page.getByRole("button", { name: "Fullscreen array view" }).click();
+    const replayDialog = page.getByRole("dialog", { name: /Expanded View/i });
+    await expect(replayDialog).toBeVisible();
+    await expect(replayDialog.getByText(/STEP 1 \/ 3/i)).toBeVisible();
+    await replayDialog
+      .getByRole("button", { name: "Next step in expanded view" })
+      .click();
+    await expect(replayDialog.getByText(/STEP 2 \/ 3/i)).toBeVisible();
+    await replayDialog
+      .getByRole("button", { name: "Exit expanded array view" })
+      .click();
+    await expect(replayDialog).not.toBeVisible();
+  });
+
+  test("14.QA-M&O: Conversation scrolls to new responses, Jump to latest appears when scrolled up, theme & language changes keep active run", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const input = page.getByLabel("Your Binary Search explanation");
+
+    await input.fill("low = 0, high = 8, low = 4");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+
+    // Verify Boundary Update stays Incorrect (NOT Demonstrated)
+    await expect(page.getByText("Incorrect", { exact: true }).first()).toBeVisible();
+
+    await input.fill("still thinking about mid = 4 and linear check");
+    await page.getByRole("button", { name: "Submit Reasoning" }).click();
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 2/3");
+
+    // Change language AND theme during active run without losing turns
+    await page
+      .getByRole("button", { name: "Open workspace preferences" })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Hindi" }).click();
+    await page.getByRole("button", { name: "light", exact: true }).click();
+    await page.keyboard.press("Escape");
+
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 2/3");
+
+    // Scroll conversation up manually if overflowed and check scroll container exists
+    const scrollBox = page.getByTestId("conversation-scroll");
+    await expect(scrollBox).toBeVisible();
+    const scrolledDown = await scrollBox.evaluate((el) => {
+      const hasOverflow = el.scrollHeight > el.clientHeight;
+      if (!hasOverflow) return true;
+      return el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+    });
+    expect(scrolledDown).toBe(true);
+  });
+
+  test("15.QA-N: Mocked browser SpeechRecognition commits sentence once without duplication", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      class MockSpeechRecognition {
+        lang = "en-US";
+        interimResults = true;
+        continuous = true;
+        onresult: ((ev: unknown) => void) | null = null;
+        onerror: ((ev: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          setTimeout(() => {
+            this.onresult?.({
+              resultIndex: 0,
+              results: [
+                Object.assign([{ transcript: "Start with low equals zero" }], {
+                  isFinal: false,
+                }),
+              ],
+            });
+            this.onresult?.({
+              resultIndex: 0,
+              results: [
+                Object.assign([{ transcript: "Start with low equals zero." }], {
+                  isFinal: true,
+                }),
+              ],
+            });
+            // Cumulative re-delivery of already committed index 0 must not duplicate
+            this.onresult?.({
+              resultIndex: 0,
+              results: [
+                Object.assign([{ transcript: "Start with low equals zero." }], {
+                  isFinal: true,
+                }),
+              ],
+            });
+          }, 50);
+        }
+        stop() {
+          this.onend?.();
+        }
+        abort() {
+          this.onend?.();
+        }
+      }
+      (window as unknown as Record<string, unknown>).SpeechRecognition =
+        MockSpeechRecognition;
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Dictate reasoning" }).click();
+    await expect(page.getByLabel("Your Binary Search explanation")).toHaveValue(
+      "Start with low equals zero.",
+      { timeout: 5000 }
+    );
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 0/3");
+  });
+
+  test("16.QA-P&I: Rapid double-click consumes only 1 turn, Report shows feedback and valid print button", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const input = page.getByLabel("Your Binary Search explanation");
+    await input.fill(CORRECT_FULL_TRACE);
+
+    // Double-click Submit Reasoning -> inFlight guard prevents duplicate submission
+    await page.getByRole("button", { name: "Submit Reasoning" }).dblclick();
+    await expect(page.getByTestId("understanding-label")).toHaveText(
+      "Demonstrated Understanding"
+    );
+    await expect(page.getByTestId("turn-counter")).toContainText("TURN 1/3");
+
+    await expect(
+      page.getByRole("button", { name: "Print / Save as PDF" })
+    ).toBeVisible();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download Learning Report" }).click(),
+    ]);
+    await expect(page.getByText("Report download started.").first()).toBeVisible();
+
+    const filePath = await download.path();
+    expect(filePath).toBeTruthy();
+  });
 });

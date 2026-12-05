@@ -15,7 +15,7 @@ interface SettingsModalProps {
   open: boolean;
   preferences: MidwayPreferences;
   voices?: Array<{ voiceURI: string; name: string; lang: string }>;
-  onUpdate: (next: MidwayPreferences) => void;
+  onUpdate: (next: MidwayPreferences, isRestoreDefaults?: boolean) => void;
   onClose: () => void;
 }
 
@@ -294,7 +294,7 @@ export function SettingsModal({
         <div className="mt-5 flex items-center justify-between border-t border-[var(--mw-outline-variant)] pt-3">
           <button
             type="button"
-            onClick={() => onUpdate(DEFAULT_PREFERENCES)}
+            onClick={() => onUpdate(DEFAULT_PREFERENCES, true)}
             className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />

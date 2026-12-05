@@ -7,14 +7,16 @@ import {
   CANONICAL_EXPLANATION,
   CANONICAL_TRACE,
 } from "@/lib/server/reference-solution";
-import type {
-  ChatMessage,
-  CheckpointId,
-  MisconceptionCategory,
-  TutorAction,
-  TutorPublicState,
-  UnderstandingSummary,
-  VisualHintAid,
+import {
+  CHECKPOINT_IDS,
+  type ChatMessage,
+  type CheckpointId,
+  type CheckpointStatesMap,
+  type MisconceptionCategory,
+  type TutorAction,
+  type TutorPublicState,
+  type UnderstandingSummary,
+  type VisualHintAid,
 } from "@/lib/tutor-schemas";
 
 export interface ServerSessionState {
@@ -26,6 +28,7 @@ export interface ServerSessionState {
   solutionRevealed: boolean;
   messages: ChatMessage[];
   demonstratedCheckpoints: CheckpointId[];
+  checkpointStates?: CheckpointStatesMap;
   observedMisconceptions: MisconceptionCategory[];
   everObservedMisconceptions?: MisconceptionCategory[];
   visualHintAid: VisualHintAid | null;
@@ -107,6 +110,25 @@ export function getSafeNonLeakingHint(
   return "After each comparison with 31, update either low = mid + 1 or high = mid - 1, then recompute mid until low <= high finds 31—and state the final index and total middle elements inspected.";
 }
 
+export function buildDefaultCheckpointStates(
+  session: ServerSessionState
+): CheckpointStatesMap {
+  const result = {} as CheckpointStatesMap;
+  const demoSet = new Set(session.demonstratedCheckpoints);
+  for (const cp of CHECKPOINT_IDS) {
+    if (session.checkpointStates?.[cp]) {
+      result[cp] = session.checkpointStates[cp];
+    } else if (demoSet.has(cp)) {
+      result[cp] = { status: "demonstrated", evidenceQuote: null, misconception: null };
+    } else if (session.turnCount === 0) {
+      result[cp] = { status: "awaiting_evidence", evidenceQuote: null, misconception: null };
+    } else {
+      result[cp] = { status: "incomplete", evidenceQuote: null, misconception: null };
+    }
+  }
+  return result;
+}
+
 export function toPublicState(
   session: ServerSessionState,
   providerStatus: "live" | "fallback"
@@ -116,6 +138,11 @@ export function toPublicState(
     (session.completed &&
       session.summary !== null &&
       session.summary.label !== "Getting Started");
+
+  const checkpointStates = buildDefaultCheckpointStates(session);
+  const demonstratedCheckpoints = CHECKPOINT_IDS.filter(
+    (cp) => checkpointStates[cp].status === "demonstrated"
+  );
 
   const everObserved = session.everObservedMisconceptions ?? session.observedMisconceptions;
   const correctedMisconceptions = session.solutionRevealed
@@ -133,11 +160,19 @@ export function toPublicState(
     completed: session.completed,
     solutionRevealed: session.solutionRevealed,
     messages: session.messages,
-    demonstratedCheckpoints: session.demonstratedCheckpoints,
+    demonstratedCheckpoints,
+    checkpointStates,
     observedMisconceptions: session.observedMisconceptions,
     correctedMisconceptions,
     visualHintAid: session.completed ? null : session.visualHintAid,
-    summary: session.summary,
+    summary: session.summary
+      ? {
+          ...session.summary,
+          runId: session.runId,
+          checkpointStates,
+          demonstratedCheckpoints,
+        }
+      : null,
     replayTrace: canRevealTrace ? [...CANONICAL_TRACE] : null,
     canonicalExplanation: session.solutionRevealed ? CANONICAL_EXPLANATION : null,
     providerStatus,

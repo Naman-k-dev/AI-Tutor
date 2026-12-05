@@ -1,3 +1,4 @@
+import { reconcileModelEvaluation } from "@/lib/server/deterministic-validator";
 import type { PromptSessionContext } from "@/lib/server/tutor-prompt";
 import type {
   CheckpointId,
@@ -178,10 +179,20 @@ export function evaluateWithDeterministicFallback(
     /\b5\b/.test(combinedText) &&
     /\b31\b/.test(combinedText);
   const hasBoundaryUpdates =
-    (/\b(?:low|l|left)\b[^.\n]*\b5\b/i.test(combinedText) ||
+    (/\b(?:low|l|left)\s*(?:=|:=|is|to|becomes|updates?\s+to|updated\s+to|sets?\s+to|->)\s*(?:mid\s*\+\s*1\s*=\s*)?5\b/i.test(
+      combinedText
+    ) ||
+      /\blow\s*(?:=|:=|becomes|updates?\s+to)\s*mid\s*\+\s*1\b/i.test(
+        combinedText
+      ) ||
       /\b5\s*(?:to|[-–,])\s*8\b/i.test(combinedText) ||
       /\[\s*5\s*,\s*8\s*\]/.test(combinedText)) &&
-    (/\b(?:high|h|r|right)\b[^.\n]*\b5\b/i.test(combinedText) ||
+    (/\b(?:high|h|r|right)\s*(?:=|:=|is|to|becomes|updates?\s+to|updated\s+to|sets?\s+to|->)\s*(?:mid\s*-\s*1\s*=\s*)?5\b/i.test(
+      combinedText
+    ) ||
+      /\bhigh\s*(?:=|:=|becomes|updates?\s+to)\s*mid\s*-\s*1\b/i.test(
+        combinedText
+      ) ||
       /\b5\s*(?:to|[-–,])\s*5\b/i.test(combinedText) ||
       /\[\s*5\s*,\s*5\s*\]/.test(combinedText));
   const hasFinalIndex =
@@ -215,7 +226,7 @@ export function evaluateWithDeterministicFallback(
   }));
 
   if (missing.length === 0 && misconceptions.length === 0) {
-    return {
+    const completeCandidate: ModelEvaluation = {
       inputType: "attempt",
       assessment: "correct",
       evidence,
@@ -230,6 +241,23 @@ export function evaluateWithDeterministicFallback(
       nextStep:
         "Trace Binary Search on the same array for an absent target like 25 to verify the low > high termination condition.",
     };
+    const { evaluation: verifiedComplete } = reconcileModelEvaluation(
+      completeCandidate,
+      text
+    );
+    if (verifiedComplete.assessment !== "correct") {
+      verifiedComplete.hintFocus = verifiedComplete.missingCheckpoints[0] ?? "boundary_updates";
+      verifiedComplete.summaryReason =
+        "Some required Binary Search trace steps or boundary updates were incorrect or contradicted.";
+      verifiedComplete.nextStep =
+        "Review your boundary updates (low = mid + 1 or high = mid - 1) and verify every iteration.";
+      verifiedComplete.tutorMessage = verifiedComplete.misconceptions.includes(
+        "incorrect_boundary_update"
+      )
+        ? "Check your boundary updates: since array[mid] is not the target, exclude mid itself by setting low = mid + 1 or high = mid - 1."
+        : "Review your midpoint values, final index, and inspection count to resolve the discrepancy in your trace.";
+    }
+    return verifiedComplete;
   }
 
   if (misconceptions.length === 0 && demonstrated.length > 0) {
@@ -259,7 +287,7 @@ export function evaluateWithDeterministicFallback(
       "Good start—now trace each iteration's mid index, element value, boundary update (low = mid + 1 or high = mid - 1), final index, and how many middle elements were inspected.";
   }
 
-  return {
+  const candidateEval: ModelEvaluation = {
     inputType: "attempt",
     assessment: demonstrated.length > 0 ? "partial" : "incorrect",
     evidence,
@@ -273,4 +301,16 @@ export function evaluateWithDeterministicFallback(
     nextStep:
       "Practice tracing low, high, mid = floor((low + high) / 2), and boundary updates on a fresh run.",
   };
+
+  const { evaluation } = reconcileModelEvaluation(candidateEval, text);
+  if (
+    evaluation.misconceptions.includes("incorrect_boundary_update") &&
+    !misconceptions.includes("incorrect_boundary_update")
+  ) {
+    evaluation.tutorMessage =
+      hintLevel === 1
+        ? "Check how your boundary updates after inspecting a middle element: since array[mid] itself is not the target, move low = mid + 1 or high = mid - 1 rather than keeping mid inside the range."
+        : "Remember to exclude mid itself when moving a boundary (low = mid + 1 when array[mid] < 31, or high = mid - 1 when array[mid] > 31), then trace from the updated interval.";
+  }
+  return evaluation;
 }

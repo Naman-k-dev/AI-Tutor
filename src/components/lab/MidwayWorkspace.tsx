@@ -44,6 +44,7 @@ import {
   type MidwayPreferences,
 } from "@/lib/preferences";
 import {
+  CHECKPOINT_STATUS_LABELS,
   MISCONCEPTION_LABELS,
   type CheckpointId,
   type TutorPublicState,
@@ -58,6 +59,7 @@ import {
   CommandPalette,
   type CommandPaletteAction,
 } from "@/components/lab/CommandPalette";
+import { ExpandedArrayDialog } from "@/components/lab/ExpandedArrayDialog";
 import type { MentorInteractionState } from "@/components/lab/MentorPointCloud";
 import { ReplayControls } from "@/components/lab/ReplayControls";
 import { SettingsModal } from "@/components/lab/SettingsModal";
@@ -119,33 +121,39 @@ function getCheckpointDisplayStatus(
   cpId: CheckpointId,
   tutorState: TutorPublicState | null
 ): {
-  label:
-    | "Awaiting evidence"
-    | "Demonstrated"
-    | "Needs further reasoning"
-    | "Contradicted";
+  label: string;
   tone: "awaiting" | "demonstrated" | "needs_reasoning" | "contradicted";
 } {
-  if (tutorState?.demonstratedCheckpoints.includes(cpId)) {
-    return { label: "Demonstrated", tone: "demonstrated" };
+  const authoritative = tutorState?.checkpointStates?.[cpId];
+  if (authoritative) {
+    if (authoritative.status === "demonstrated") {
+      return {
+        label: CHECKPOINT_STATUS_LABELS.demonstrated,
+        tone: "demonstrated",
+      };
+    }
+    if (
+      authoritative.status === "contradicted" ||
+      authoritative.status === "incorrect"
+    ) {
+      return {
+        label: CHECKPOINT_STATUS_LABELS[authoritative.status],
+        tone: "contradicted",
+      };
+    }
+    if (authoritative.status === "incomplete") {
+      return { label: "Needs further reasoning", tone: "needs_reasoning" };
+    }
+    return {
+      label: CHECKPOINT_STATUS_LABELS.awaiting_evidence,
+      tone: "awaiting",
+    };
   }
   if (!tutorState || tutorState.turnCount === 0) {
     return { label: "Awaiting evidence", tone: "awaiting" };
   }
-  const obs = tutorState.observedMisconceptions;
-  const contradicted =
-    obs.includes("unresolved_contradictory_reasoning") ||
-    (cpId === "initial_bounds" &&
-      obs.includes("incorrect_initial_boundaries")) ||
-    (cpId === "mid_trace" &&
-      (obs.includes("incorrect_midpoint_calculation") ||
-        obs.includes("linear_search_confusion"))) ||
-    (cpId === "boundary_updates" &&
-      (obs.includes("incorrect_boundary_update") ||
-        obs.includes("incorrect_search_direction")));
-
-  if (contradicted) {
-    return { label: "Contradicted", tone: "contradicted" };
+  if (tutorState.demonstratedCheckpoints.includes(cpId)) {
+    return { label: "Demonstrated", tone: "demonstrated" };
   }
   return { label: "Needs further reasoning", tone: "needs_reasoning" };
 }
@@ -230,20 +238,39 @@ export function MidwayWorkspace() {
         : "dark";
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const updatePreferences = useCallback((next: MidwayPreferences) => {
-    savePreferences(next);
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute(
-        "data-theme",
-        resolveEffectiveTheme(next.theme)
-      );
-    }
-  }, []);
+  const updatePreferences = useCallback(
+    (next: MidwayPreferences, isRestoreDefaults = false) => {
+      const prevQuality = preferences.graphicsQuality;
+      savePreferences(next);
+      if (typeof document !== "undefined") {
+        document.documentElement.setAttribute(
+          "data-theme",
+          resolveEffectiveTheme(next.theme)
+        );
+      }
+      if (isRestoreDefaults) {
+        setStatusNotice("Workspace preferences restored to defaults.");
+      } else if (prevQuality !== next.graphicsQuality) {
+        setStatusNotice(
+          `Visualization mode changed to ${
+            next.graphicsQuality === "2d" ? "2D" : next.graphicsQuality.toUpperCase()
+          }.`
+        );
+      }
+    },
+    [preferences.graphicsQuality]
+  );
 
-  // Voice, Fullscreen, and Refs
+  // Voice, Fullscreen, Auto-scroll, Status feedback, and Concurrency Refs
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [expandedModalOpen, setExpandedModalOpen] = useState(false);
+  const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const arraySectionRef = useRef<HTMLElement | null>(null);
+  const expandBtnRef = useRef<HTMLButtonElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const inputValueRef = useRef(inputValue);
   const stopTtsRef = useRef<() => void>(() => {});
   const cancelDictationRef = useRef<() => void>(() => {});
@@ -251,6 +278,8 @@ export function MidwayWorkspace() {
 
   const activeRunIdRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
+  const actionSeqRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
   const tts = useSpeechSynthesis({
     language: preferences.language,
@@ -310,7 +339,12 @@ export function MidwayWorkspace() {
   }, []);
 
   const startNewRun = useCallback(async () => {
-    if (inFlightRef.current) return;
+    // Allow resetting even if a previous request is in-flight by aborting & superseding it cleanly
+    activeAbortRef.current?.abort();
+    activeAbortRef.current = null;
+    actionSeqRef.current += 1;
+    const seq = actionSeqRef.current;
+
     inFlightRef.current = true;
     tts.stop();
     dictation.cancelListening();
@@ -320,27 +354,36 @@ export function MidwayWorkspace() {
     }
     setRespondingPulse(false);
     setIsStarting(true);
+    setIsSubmitting(false);
     setErrorMsg(null);
+    setStatusNotice(null);
     setIsReplaying(false);
     setIsReplayView(false);
     setReplayIndex(0);
+    setExpandedModalOpen(false);
+    setIsUserScrolledUp(false);
     setInputValue("");
     setComposerMode("free");
     setLearnerDraft({ low: null, mid: null, high: null });
     setPendingMessage(null);
     setDismissedHintMsgId(null);
 
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     try {
       const res = await fetch("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "start" }),
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         state?: TutorPublicState;
         sessionToken?: string;
         error?: string;
       };
+      if (seq !== actionSeqRef.current) return;
       if (!res.ok || !data.state || !data.sessionToken) {
         throw new Error(data.error || "Unable to initialize tutoring session.");
       }
@@ -348,12 +391,20 @@ export function MidwayWorkspace() {
       setTutorState(data.state);
       setSessionToken(data.sessionToken);
     } catch (err) {
+      if ((err as Error)?.name === "AbortError" || seq !== actionSeqRef.current) {
+        return;
+      }
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to connect to tutor."
+        err instanceof Error
+          ? err.message
+          : "Network request failed while starting a new run."
       );
     } finally {
-      inFlightRef.current = false;
-      setIsStarting(false);
+      if (seq === actionSeqRef.current) {
+        activeAbortRef.current = null;
+        inFlightRef.current = false;
+        setIsStarting(false);
+      }
     }
   }, [tts, dictation]);
 
@@ -428,8 +479,14 @@ export function MidwayWorkspace() {
     const requestRunId = tutorState.runId;
     const submissionId = generateSubmissionId();
     const submittedText = inputValue;
+    actionSeqRef.current += 1;
+    const seq = actionSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     inFlightRef.current = true;
     setIsSubmitting(true);
+    setIsUserScrolledUp(false);
     setPendingMessage(submittedText.trim() || "(empty submission)");
     setErrorMsg(null);
 
@@ -445,12 +502,16 @@ export function MidwayWorkspace() {
           message: submittedText,
           preferredLanguage: preferences.language,
         }),
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         state?: TutorPublicState;
         sessionToken?: string;
         error?: string;
       };
+      if (seq !== actionSeqRef.current || activeRunIdRef.current !== requestRunId) {
+        return;
+      }
       if (!res.ok || !data.state || !data.sessionToken) {
         throw new Error(data.error || "Submission failed.");
       }
@@ -462,6 +523,9 @@ export function MidwayWorkspace() {
       setInputValue("");
       setComposerMode("free");
       setDismissedHintMsgId(null);
+      if (data.state.providerStatus === "fallback") {
+        setStatusNotice("AI temporarily unavailable — fallback guidance active.");
+      }
       if (!data.state.completed) {
         triggerRespondingPulse();
       }
@@ -469,13 +533,21 @@ export function MidwayWorkspace() {
         setReplayIndex(0);
       }
     } catch (err) {
+      if ((err as Error)?.name === "AbortError" || seq !== actionSeqRef.current) {
+        return;
+      }
       setErrorMsg(
-        err instanceof Error ? err.message : "Network error while submitting."
+        err instanceof Error
+          ? `Network request failed: ${err.message}`
+          : "Network request failed while submitting."
       );
     } finally {
-      inFlightRef.current = false;
-      setIsSubmitting(false);
-      setPendingMessage(null);
+      if (seq === actionSeqRef.current) {
+        activeAbortRef.current = null;
+        inFlightRef.current = false;
+        setIsSubmitting(false);
+        setPendingMessage(null);
+      }
     }
   };
 
@@ -492,8 +564,14 @@ export function MidwayWorkspace() {
     dictation.cancelListening();
     const requestRunId = tutorState.runId;
     const submissionId = generateSubmissionId();
+    actionSeqRef.current += 1;
+    const seq = actionSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     inFlightRef.current = true;
     setIsSubmitting(true);
+    setIsUserScrolledUp(false);
     setPendingMessage("Requested worked solution.");
     setErrorMsg(null);
 
@@ -507,12 +585,16 @@ export function MidwayWorkspace() {
           sessionToken,
           submissionId,
         }),
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         state?: TutorPublicState;
         sessionToken?: string;
         error?: string;
       };
+      if (seq !== actionSeqRef.current || activeRunIdRef.current !== requestRunId) {
+        return;
+      }
       if (!res.ok || !data.state || !data.sessionToken) {
         throw new Error(data.error || "Unable to reveal solution.");
       }
@@ -524,13 +606,19 @@ export function MidwayWorkspace() {
       setReplayIndex(0);
       setIsReplayView(false);
     } catch (err) {
+      if ((err as Error)?.name === "AbortError" || seq !== actionSeqRef.current) {
+        return;
+      }
       setErrorMsg(
         err instanceof Error ? err.message : "Error revealing solution."
       );
     } finally {
-      inFlightRef.current = false;
-      setIsSubmitting(false);
-      setPendingMessage(null);
+      if (seq === actionSeqRef.current) {
+        activeAbortRef.current = null;
+        inFlightRef.current = false;
+        setIsSubmitting(false);
+        setPendingMessage(null);
+      }
     }
   };
 
@@ -551,18 +639,77 @@ export function MidwayWorkspace() {
   };
 
   const handleToggleFullscreen = async () => {
-    const target = arraySectionRef.current;
-    if (!target || typeof document === "undefined") return;
-    try {
-      if (document.fullscreenElement) {
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) {
+      try {
         await document.exitFullscreen();
-      } else if (target.requestFullscreen) {
-        await target.requestFullscreen();
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Graceful fallback if fullscreen API is blocked
+      return;
     }
+    if (expandedModalOpen) {
+      setExpandedModalOpen(false);
+      return;
+    }
+
+    const target = arraySectionRef.current;
+    const isCompactViewport =
+      typeof window !== "undefined" && window.innerWidth < 640;
+
+    if (
+      target &&
+      !isCompactViewport &&
+      document.fullscreenEnabled &&
+      typeof target.requestFullscreen === "function"
+    ) {
+      try {
+        await target.requestFullscreen();
+        if (document.fullscreenElement) {
+          return;
+        }
+      } catch {
+        // Fall through to accessible dialog expansion
+      }
+    }
+
+    setExpandedModalOpen(true);
+    setStatusNotice(
+      isCompactViewport
+        ? "Opened expanded array dialog."
+        : "Native fullscreen unavailable — opened expanded array view."
+    );
   };
+
+  const scrollConversationToBottom = useCallback(
+    (force = false) => {
+      const el = chatScrollRef.current;
+      if (!el) return;
+      if (!force && isUserScrolledUp) return;
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: effectiveReducedMotion ? "auto" : "smooth",
+      });
+    },
+    [effectiveReducedMotion, isUserScrolledUp]
+  );
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsUserScrolledUp(distanceFromBottom > 28);
+  };
+
+  useEffect(() => {
+    scrollConversationToBottom(false);
+  }, [
+    tutorState?.messages.length,
+    isSubmitting,
+    pendingMessage,
+    tutorState?.completed,
+    scrollConversationToBottom,
+  ]);
 
   const activeReplayStep =
     tutorState?.completed &&
@@ -931,13 +1078,30 @@ export function MidwayWorkspace() {
               </div>
             </div>
 
-            {/* Provider Fallback Banner */}
+            {/* Provider Fallback Banner & Global Status Feedback */}
             {tutorState?.providerStatus === "fallback" && (
               <div
                 role="status"
                 className="rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-4 py-2 text-xs font-medium text-[var(--mw-on-surface)]"
               >
                 AI temporarily unavailable — fallback guidance.
+              </div>
+            )}
+
+            {statusNotice && (
+              <div
+                role="status"
+                className="no-print flex items-center justify-between gap-2 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface-container)] px-3 py-2 text-xs text-[var(--mw-secondary)]"
+              >
+                <span>{statusNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusNotice(null)}
+                  aria-label="Dismiss status notice"
+                  className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             )}
 
@@ -968,18 +1132,26 @@ export function MidwayWorkspace() {
                         : "N = 9 · ZERO-BASED INDEX"}
                   </span>
                   <button
+                    ref={expandBtnRef}
                     type="button"
                     onClick={handleToggleFullscreen}
                     aria-label={
-                      isFullscreen
+                      isFullscreen || expandedModalOpen
                         ? "Exit fullscreen array view"
                         : "Fullscreen array view"
                     }
-                    title={isFullscreen ? "Exit fullscreen" : "Fullscreen view"}
-                    className="hidden cursor-pointer rounded border border-[var(--mw-outline-variant)] p-1 text-[var(--mw-on-surface-muted)] hover:bg-[var(--mw-surface-container)] hover:text-[var(--mw-on-surface)] sm:inline-flex"
+                    title={
+                      isFullscreen || expandedModalOpen
+                        ? "Exit fullscreen"
+                        : "Fullscreen view"
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--mw-outline-variant)] px-2 py-1 text-xs text-[var(--mw-on-surface-muted)] hover:bg-[var(--mw-surface-container)] hover:text-[var(--mw-on-surface)]"
                   >
-                    {isFullscreen ? (
-                      <Minimize2 className="h-3.5 w-3.5" />
+                    {isFullscreen || expandedModalOpen ? (
+                      <>
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Exit Fullscreen</span>
+                      </>
                     ) : (
                       <Maximize2 className="h-3.5 w-3.5" />
                     )}
@@ -1086,6 +1258,7 @@ export function MidwayWorkspace() {
                 <UnderstandingSummaryPanel
                   summary={tutorState.summary}
                   tutorState={tutorState}
+                  onActionNotice={setStatusNotice}
                 />
 
                 <div className="grid grid-cols-2 gap-2 lg:hidden">
@@ -1198,139 +1371,70 @@ export function MidwayWorkspace() {
                     </div>
                   )}
 
-                {tutorState && tutorState.messages.length > 0 && (
-                  <div className="flex max-h-[240px] flex-col gap-2 overflow-y-auto pr-1">
-                    {tutorState.messages.map((msg) => {
-                      if (msg.role === "learner") {
-                        return (
-                          <div
-                            key={msg.id}
-                            className="flex flex-col gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3"
-                          >
-                            <span className="font-mono-num text-xs font-medium text-[var(--mw-on-surface-muted)]">
-                              YOU · TURN {msg.turnNumber}
-                            </span>
-                            <p className="whitespace-pre-wrap text-[14px] leading-[21px] text-[var(--mw-on-surface-variant)]">
-                              {msg.content}
-                            </p>
-                          </div>
-                        );
-                      }
-
-                      if (
-                        msg.action === "hint" &&
-                        dismissedHintMsgId !== msg.id
-                      ) {
-                        return (
-                          <div
-                            key={msg.id}
-                            role="alert"
-                            className="flex items-start gap-2.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-secondary-container)] px-4 py-3 text-[var(--mw-on-secondary-container)]"
-                          >
-                            <Lightbulb
-                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--mw-secondary)]"
-                              aria-hidden="true"
-                            />
-                            <span className="flex-1 whitespace-pre-wrap text-[13px] leading-[19px]">
-                              Progressive Hint {msg.hintLevel ?? 1}/
-                              {tutorState.maxHints}:{" "}
-                              {renderHighlightedSpeechText(
-                                msg.content,
-                                tts.wordRange,
-                                tts.speakingMsgId,
-                                msg.id
-                              )}
-                            </span>
-                            {preferences.voiceReadAloudEnabled && (
-                              <div className="flex shrink-0 items-center gap-1">
-                                {tts.speakingMsgId === msg.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      tts.isPaused ? tts.resume() : tts.pause()
-                                    }
-                                    aria-label={
-                                      tts.isPaused
-                                        ? "Resume reading hint"
-                                        : "Pause reading hint"
-                                    }
-                                    className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
-                                  >
-                                    {tts.isPaused ? (
-                                      <Play className="h-3.5 w-3.5" />
-                                    ) : (
-                                      <Pause className="h-3.5 w-3.5" />
-                                    )}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleToggleSpeak(msg.id, msg.content)
-                                  }
-                                  aria-label={
-                                    tts.speakingMsgId === msg.id
-                                      ? "Stop reading hint"
-                                      : "Read hint aloud"
-                                  }
-                                  className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
-                                >
-                                  {tts.speakingMsgId === msg.id ? (
-                                    <Square className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Volume2 className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDismissedHintMsgId(msg.id)}
-                              aria-label="Dismiss alert"
-                              className="shrink-0 cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
+                {((tutorState && tutorState.messages.length > 0) ||
+                  (isSubmitting && pendingMessage)) && (
+                  <div className="relative flex flex-col gap-1.5">
+                    <div
+                      ref={chatScrollRef}
+                      onScroll={handleChatScroll}
+                      data-testid="conversation-scroll"
+                      className="flex max-h-[250px] flex-col gap-2 overflow-y-auto pr-1"
+                    >
+                      {tutorState?.messages.map((msg) => {
+                        if (msg.role === "learner") {
+                          return (
+                            <div
+                              key={msg.id}
+                              className="flex flex-col gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3"
                             >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        );
-                      }
+                              <span className="font-mono-num text-xs font-medium text-[var(--mw-on-surface-muted)]">
+                                YOU · TURN {msg.turnNumber}
+                              </span>
+                              <p className="whitespace-pre-wrap text-[14px] leading-[21px] text-[var(--mw-on-surface-variant)]">
+                                {msg.content}
+                              </p>
+                            </div>
+                          );
+                        }
 
-                      return (
-                        <div
-                          key={msg.id}
-                          className="flex flex-col gap-1 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-3.5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono-num text-xs font-medium text-[var(--mw-secondary)]">
-                              MIDWAY MENTOR ·{" "}
-                              {msg.action === "clarify"
-                                ? "NEUTRAL CLARIFICATION"
-                                : msg.action === "redirect"
-                                  ? "REDIRECT"
-                                  : "GUIDANCE"}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              {msg.fallbackUsed && (
-                                <span className="font-mono-num text-[11px] text-[var(--mw-on-surface-muted)]">
-                                  FALLBACK
-                                </span>
-                              )}
+                        if (
+                          msg.action === "hint" &&
+                          dismissedHintMsgId !== msg.id
+                        ) {
+                          return (
+                            <div
+                              key={msg.id}
+                              role="alert"
+                              className="flex items-start gap-2.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-secondary-container)] px-4 py-3 text-[var(--mw-on-secondary-container)]"
+                            >
+                              <Lightbulb
+                                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--mw-secondary)]"
+                                aria-hidden="true"
+                              />
+                              <span className="flex-1 whitespace-pre-wrap text-[13px] leading-[19px]">
+                                Progressive Hint {msg.hintLevel ?? 1}/
+                                {tutorState.maxHints}:{" "}
+                                {renderHighlightedSpeechText(
+                                  msg.content,
+                                  tts.wordRange,
+                                  tts.speakingMsgId,
+                                  msg.id
+                                )}
+                              </span>
                               {preferences.voiceReadAloudEnabled && (
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex shrink-0 items-center gap-1">
                                   {tts.speakingMsgId === msg.id && (
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        tts.isPaused
-                                          ? tts.resume()
-                                          : tts.pause()
+                                        tts.isPaused ? tts.resume() : tts.pause()
                                       }
                                       aria-label={
                                         tts.isPaused
-                                          ? "Resume reading mentor message"
-                                          : "Pause reading mentor message"
+                                          ? "Resume reading hint"
+                                          : "Pause reading hint"
                                       }
-                                      className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                      className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
                                     >
                                       {tts.isPaused ? (
                                         <Play className="h-3.5 w-3.5" />
@@ -1346,10 +1450,10 @@ export function MidwayWorkspace() {
                                     }
                                     aria-label={
                                       tts.speakingMsgId === msg.id
-                                        ? "Stop reading mentor message"
-                                        : "Read mentor message aloud"
+                                        ? "Stop reading hint"
+                                        : "Read hint aloud"
                                     }
-                                    className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                    className="cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
                                   >
                                     {tts.speakingMsgId === msg.id ? (
                                       <Square className="h-3.5 w-3.5" />
@@ -1359,58 +1463,153 @@ export function MidwayWorkspace() {
                                   </button>
                                 </div>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setDismissedHintMsgId(msg.id)}
+                                aria-label="Dismiss alert"
+                                className="shrink-0 cursor-pointer text-[var(--mw-on-secondary-container)] hover:text-[var(--mw-on-surface)]"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
                             </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={msg.id}
+                            className="flex flex-col gap-1 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-3.5"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono-num text-xs font-medium text-[var(--mw-secondary)]">
+                                MIDWAY MENTOR ·{" "}
+                                {msg.action === "clarify"
+                                  ? "NEUTRAL CLARIFICATION"
+                                  : msg.action === "redirect"
+                                    ? "REDIRECT"
+                                    : "GUIDANCE"}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                {msg.fallbackUsed && (
+                                  <span className="font-mono-num text-[11px] text-[var(--mw-on-surface-muted)]">
+                                    FALLBACK
+                                  </span>
+                                )}
+                                {preferences.voiceReadAloudEnabled && (
+                                  <div className="flex items-center gap-1.5">
+                                    {tts.speakingMsgId === msg.id && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          tts.isPaused
+                                            ? tts.resume()
+                                            : tts.pause()
+                                        }
+                                        aria-label={
+                                          tts.isPaused
+                                            ? "Resume reading mentor message"
+                                            : "Pause reading mentor message"
+                                        }
+                                        className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                      >
+                                        {tts.isPaused ? (
+                                          <Play className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <Pause className="h-3.5 w-3.5" />
+                                        )}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleSpeak(msg.id, msg.content)
+                                      }
+                                      aria-label={
+                                        tts.speakingMsgId === msg.id
+                                          ? "Stop reading mentor message"
+                                          : "Read mentor message aloud"
+                                      }
+                                      className="cursor-pointer text-[var(--mw-on-surface-muted)] hover:text-[var(--mw-on-surface)]"
+                                    >
+                                      {tts.speakingMsgId === msg.id ? (
+                                        <Square className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <Volume2 className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <p className="whitespace-pre-wrap text-[14px] leading-[21px] text-[var(--mw-on-surface)]">
+                              {renderHighlightedSpeechText(
+                                msg.content,
+                                tts.wordRange,
+                                tts.speakingMsgId,
+                                msg.id
+                              )}
+                            </p>
                           </div>
-                          <p className="whitespace-pre-wrap text-[14px] leading-[21px] text-[var(--mw-on-surface)]">
-                            {renderHighlightedSpeechText(
-                              msg.content,
-                              tts.wordRange,
-                              tts.speakingMsgId,
-                              msg.id
-                            )}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
 
-                {isSubmitting && pendingMessage && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex flex-col gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3">
-                      <span className="font-mono-num text-xs font-medium text-[var(--mw-on-surface-muted)]">
-                        YOU · TURN {(tutorState?.turnCount ?? 0) + 1} SUBMITTED
-                      </span>
-                      <p className="text-[14px] leading-[21px] text-[var(--mw-on-surface-variant)]">
-                        {pendingMessage}
-                      </p>
+                      {isSubmitting && pendingMessage && (
+                        <div className="flex flex-col gap-2.5">
+                          <div className="flex flex-col gap-1 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3">
+                            <span className="font-mono-num text-xs font-medium text-[var(--mw-on-surface-muted)]">
+                              YOU · TURN {(tutorState?.turnCount ?? 0) + 1}{" "}
+                              SUBMITTED
+                            </span>
+                            <p className="text-[14px] leading-[21px] text-[var(--mw-on-surface-variant)]">
+                              {pendingMessage}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col gap-2 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-4">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <Brain
+                                  className="h-4 w-4 animate-pulse text-[var(--mw-secondary)]"
+                                  aria-hidden="true"
+                                />
+                                <span className="font-mono-num text-xs font-medium text-[var(--mw-secondary)]">
+                                  MIDWAY MENTOR · ANALYZING REASONING
+                                </span>
+                              </div>
+                              <span className="font-mono-num text-xs text-[var(--mw-on-surface-muted)]">
+                                TURN {(tutorState?.turnCount ?? 0) + 1}/
+                                {tutorState?.maxTurns ?? 3}
+                              </span>
+                            </div>
+                            <div className="flex flex-col gap-1.5 py-1">
+                              <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--mw-surface-high)]" />
+                              <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--mw-surface-high)]" />
+                            </div>
+                            <span className="text-[13px] text-[var(--mw-on-surface-muted)]">
+                              Evaluating midpoint arithmetic, boundary updates,
+                              and evidence...
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      <div ref={chatBottomRef} aria-hidden="true" />
                     </div>
 
-                    <div className="flex flex-col gap-2 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] p-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Brain
-                            className="h-4 w-4 animate-pulse text-[var(--mw-secondary)]"
-                            aria-hidden="true"
-                          />
-                          <span className="font-mono-num text-xs font-medium text-[var(--mw-secondary)]">
-                            MIDWAY MENTOR · ANALYZING REASONING
-                          </span>
-                        </div>
-                        <span className="font-mono-num text-xs text-[var(--mw-on-surface-muted)]">
-                          TURN {(tutorState?.turnCount ?? 0) + 1}/
-                          {tutorState?.maxTurns ?? 3}
-                        </span>
+                    {isUserScrolledUp && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsUserScrolledUp(false);
+                            scrollConversationToBottom(true);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface-container)] px-2.5 py-1 text-[11px] font-medium text-[var(--mw-secondary)] hover:bg-[var(--mw-surface-high)]"
+                        >
+                          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                          Jump to latest
+                        </button>
                       </div>
-                      <div className="flex flex-col gap-1.5 py-1">
-                        <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--mw-surface-high)]" />
-                        <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--mw-surface-high)]" />
-                      </div>
-                      <span className="text-[13px] text-[var(--mw-on-surface-muted)]">
-                        Evaluating midpoint arithmetic, boundary updates, and
-                        evidence...
-                      </span>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -1565,8 +1764,10 @@ export function MidwayWorkspace() {
                         className="w-full resize-none rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-4 py-2.5 text-[14px] leading-[21px] text-[var(--mw-on-surface)] placeholder:text-[var(--mw-on-surface-muted)]/80 focus:border-[var(--mw-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                       />
                       <span className="text-[12px] text-[var(--mw-on-surface-muted)]">
-                        Do not enter personal information. Press Ctrl/Cmd+Enter
-                        to submit · Enter inserts a new line.
+                        Do not enter personal information. Submitting an empty
+                        or off-topic answer uses 1 learner turn without hints.
+                        Press Ctrl/Cmd+Enter to submit · Enter inserts a new
+                        line.
                       </span>
                     </label>
 
@@ -1777,7 +1978,9 @@ export function MidwayWorkspace() {
           open={settingsOpen}
           preferences={preferences}
           voices={tts.voices}
-          onUpdate={(next) => updatePreferences(next ?? DEFAULT_PREFERENCES)}
+          onUpdate={(next, isRestoreDefaults) =>
+            updatePreferences(next ?? DEFAULT_PREFERENCES, isRestoreDefaults)
+          }
           onClose={() => setSettingsOpen(false)}
         />
 
@@ -1785,6 +1988,41 @@ export function MidwayWorkspace() {
           open={commandPaletteOpen}
           actions={commandActions}
           onClose={() => setCommandPaletteOpen(false)}
+        />
+
+        <ExpandedArrayDialog
+          open={expandedModalOpen}
+          onClose={() => setExpandedModalOpen(false)}
+          restoreFocusRef={expandBtnRef}
+          replayStep={activeReplayStep}
+          completedFoundIndex={
+            canShowFoundSummary
+              ? (tutorState?.replayTrace?.at(-1)?.mid ?? null)
+              : null
+          }
+          activeTutoring={Boolean(
+            tutorState && !tutorState.completed && !isReplayView
+          )}
+          draft={learnerDraft}
+          onChangeDraft={setLearnerDraft}
+          onInsertDraftToComposer={(summaryText) => {
+            setInputValue((prev) =>
+              prev.trim() ? `${prev.trim()} ${summaryText}` : summaryText
+            );
+          }}
+          isReplayView={isReplayView}
+          replayIndex={replayIndex}
+          replayStepsLength={tutorState?.replayTrace?.length ?? 0}
+          onPrevReplay={() => {
+            setIsReplaying(false);
+            setReplayIndex((i) => Math.max(0, i - 1));
+          }}
+          onNextReplay={() => {
+            setIsReplaying(false);
+            setReplayIndex((i) =>
+              Math.min((tutorState?.replayTrace?.length ?? 1) - 1, i + 1)
+            );
+          }}
         />
       </div>
     </MotionConfig>

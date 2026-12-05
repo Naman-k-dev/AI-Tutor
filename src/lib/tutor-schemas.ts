@@ -10,6 +10,32 @@ export const CHECKPOINT_IDS = [
 
 export type CheckpointId = (typeof CHECKPOINT_IDS)[number];
 
+export const CHECKPOINT_STATUS_VALUES = [
+  "awaiting_evidence",
+  "demonstrated",
+  "incorrect",
+  "incomplete",
+  "contradicted",
+] as const;
+
+export type CheckpointStatus = (typeof CHECKPOINT_STATUS_VALUES)[number];
+
+export const CHECKPOINT_STATUS_LABELS: Record<CheckpointStatus, string> = {
+  awaiting_evidence: "Awaiting evidence",
+  demonstrated: "Demonstrated",
+  incorrect: "Incorrect",
+  incomplete: "Incomplete",
+  contradicted: "Contradicted",
+};
+
+export interface CheckpointAssessment {
+  status: CheckpointStatus;
+  evidenceQuote?: string | null;
+  misconception?: MisconceptionCategory | null;
+}
+
+export type CheckpointStatesMap = Record<CheckpointId, CheckpointAssessment>;
+
 export const MISCONCEPTION_CATEGORIES = [
   "linear_search_confusion",
   "incorrect_initial_boundaries",
@@ -126,9 +152,11 @@ export interface VisualHintAid {
 }
 
 export interface UnderstandingSummary {
+  runId?: string;
   label: UnderstandingLabel;
   reason: string;
   demonstratedCheckpoints: CheckpointId[];
+  checkpointStates?: CheckpointStatesMap;
   correctedMisconceptions?: MisconceptionCategory[];
   unresolvedMisconceptions: MisconceptionCategory[];
   turnsUsed: number;
@@ -149,6 +177,7 @@ export interface TutorPublicState {
   solutionRevealed: boolean;
   messages: ChatMessage[];
   demonstratedCheckpoints: CheckpointId[];
+  checkpointStates?: CheckpointStatesMap;
   observedMisconceptions: MisconceptionCategory[];
   correctedMisconceptions?: MisconceptionCategory[];
   visualHintAid: VisualHintAid | null;

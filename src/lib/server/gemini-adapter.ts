@@ -1,7 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { reconcileModelEvaluation } from "@/lib/server/deterministic-validator";
 import { evaluateWithDeterministicFallback } from "@/lib/server/fallback-evaluator";
-import { detectAnswerLeak } from "@/lib/server/reveal-policy";
+import {
+  detectAnswerLeak,
+  getSafeNonLeakingHint,
+} from "@/lib/server/reveal-policy";
 import {
   buildEvaluationPayload,
   TRUSTED_SYSTEM_INSTRUCTION,
@@ -76,7 +80,9 @@ function extractJsonString(raw: string): string {
 
 function validateModelJson(
   rawText: string,
-  ctx: PromptSessionContext
+  ctx: PromptSessionContext,
+  learnerMessage: string,
+  allowReconcileOnContradiction: boolean
 ): { ok: true; data: ModelEvaluation } | { ok: false; reason: string } {
   let parsed: unknown;
   try {
@@ -96,12 +102,32 @@ function validateModelJson(
     };
   }
 
-  const data = result.data;
+  const { evaluation: reconciled, hadHardContradiction } =
+    reconcileModelEvaluation(result.data, learnerMessage);
+
+  if (hadHardContradiction && !allowReconcileOnContradiction) {
+    return {
+      ok: false,
+      reason:
+        "Model output contained contradictory evidence, missingCheckpoints, or missed an explicit arithmetic/boundary error.",
+    };
+  }
+
+  // If deterministic reconciliation downgraded a false "correct" claim on final pass, ensure safe hint text
+  if (hadHardContradiction && result.data.assessment === "correct") {
+    const nextHint = ctx.nextHintLevel ?? 1;
+    reconciled.tutorMessage = getSafeNonLeakingHint(
+      nextHint,
+      reconciled.misconceptions
+    );
+  }
+
   if (
-    (data.suggestedAction === "hint" || data.suggestedAction === "clarify") &&
+    (reconciled.suggestedAction === "hint" ||
+      reconciled.suggestedAction === "clarify") &&
     detectAnswerLeak(
-      data.tutorMessage,
-      data.suggestedAction,
+      reconciled.tutorMessage,
+      reconciled.suggestedAction,
       ctx.nextHintLevel ?? 1
     )
   ) {
@@ -112,7 +138,7 @@ function validateModelJson(
     };
   }
 
-  return { ok: true, data };
+  return { ok: true, data: reconciled };
 }
 
 export async function evaluateLearnerTurn(
@@ -141,13 +167,13 @@ export async function evaluateLearnerTurn(
       timeoutMs: REQUEST_TIMEOUT_MS,
     });
 
-    const firstCheck = validateModelJson(firstRaw, ctx);
+    const firstCheck = validateModelJson(firstRaw, ctx, learnerMessage, false);
     if (firstCheck.ok) {
       return { evaluation: firstCheck.data, fallbackUsed: false };
     }
 
     // At most one bounded repair attempt
-    const repairPayload = `${userPayload}\n\n=== REPAIR INSTRUCTION ===\nYour previous output failed validation (${firstCheck.reason}). Return ONLY valid JSON matching the exact schema, and do NOT reveal the canonical trace, final index 5, or 3 inspections in a hint or clarification.`;
+    const repairPayload = `${userPayload}\n\n=== REPAIR INSTRUCTION ===\nYour previous output failed validation (${firstCheck.reason}). Return ONLY valid JSON matching the exact schema, never mark an invalidated/incomplete checkpoint as verified or correct, and do NOT reveal the canonical trace, final index 5, or 3 inspections in a hint or clarification.`;
 
     const repairedRaw = await client.generateJson({
       model,
@@ -156,7 +182,12 @@ export async function evaluateLearnerTurn(
       timeoutMs: REQUEST_TIMEOUT_MS,
     });
 
-    const repairCheck = validateModelJson(repairedRaw, ctx);
+    const repairCheck = validateModelJson(
+      repairedRaw,
+      ctx,
+      learnerMessage,
+      true
+    );
     if (repairCheck.ok) {
       return { evaluation: repairCheck.data, fallbackUsed: false };
     }

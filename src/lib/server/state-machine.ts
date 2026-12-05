@@ -1,11 +1,17 @@
 import crypto from "node:crypto";
 import { MAX_LEARNER_TURNS } from "@/lib/concept-card";
 import {
+  analyzeExplicitLearnerClaims,
+  MISCONCEPTION_TO_CHECKPOINTS,
+  reconcileModelEvaluation,
+} from "@/lib/server/deterministic-validator";
+import {
   isInjectionAttempt,
   isStandaloneSolutionRequest,
 } from "@/lib/server/fallback-evaluator";
 import { CANONICAL_EXPLANATION } from "@/lib/server/reference-solution";
 import {
+  buildDefaultCheckpointStates,
   detectAnswerLeak,
   getSafeNonLeakingHint,
   sanitizeTutorText,
@@ -14,12 +20,23 @@ import {
 import {
   CHECKPOINT_IDS,
   type CheckpointId,
+  type CheckpointStatesMap,
   type MisconceptionCategory,
   type ModelEvaluation,
   type TutorAction,
   type UnderstandingLabel,
   type VisualHintAid,
 } from "@/lib/tutor-schemas";
+
+function createInitialCheckpointStates(): CheckpointStatesMap {
+  return {
+    initial_bounds: { status: "awaiting_evidence", evidenceQuote: null, misconception: null },
+    mid_trace: { status: "awaiting_evidence", evidenceQuote: null, misconception: null },
+    boundary_updates: { status: "awaiting_evidence", evidenceQuote: null, misconception: null },
+    final_index: { status: "awaiting_evidence", evidenceQuote: null, misconception: null },
+    inspection_count: { status: "awaiting_evidence", evidenceQuote: null, misconception: null },
+  };
+}
 
 export function createInitialSession(): ServerSessionState {
   return {
@@ -31,6 +48,7 @@ export function createInitialSession(): ServerSessionState {
     solutionRevealed: false,
     messages: [],
     demonstratedCheckpoints: [],
+    checkpointStates: createInitialCheckpointStates(),
     observedMisconceptions: [],
     everObservedMisconceptions: [],
     visualHintAid: null,
@@ -82,49 +100,171 @@ export function getPermittedActionsForNextTurn(session: ServerSessionState): {
   };
 }
 
-function mergeCheckpoints(
-  existing: CheckpointId[],
-  evalResult: ModelEvaluation
-): CheckpointId[] {
-  const set = new Set<CheckpointId>(existing);
-  for (const ev of evalResult.evidence) {
-    set.add(ev.checkpoint);
-  }
-  // If an evaluation is strictly correct with no missing checkpoints, all 5 are demonstrated.
-  if (
-    evalResult.assessment === "correct" &&
-    evalResult.missingCheckpoints.length === 0 &&
-    !evalResult.misconceptions.includes("unresolved_contradictory_reasoning")
-  ) {
-    for (const cp of CHECKPOINT_IDS) {
-      set.add(cp);
-    }
-  }
-  return CHECKPOINT_IDS.filter((cp) => set.has(cp));
-}
+function reconcileAuthoritativeAssessmentState(
+  session: ServerSessionState,
+  learnerMessage: string,
+  rawEval: ModelEvaluation
+): {
+  evalResult: ModelEvaluation;
+  checkpointStates: CheckpointStatesMap;
+  demonstratedCheckpoints: CheckpointId[];
+  observedMisconceptions: MisconceptionCategory[];
+} {
+  const prevStates = buildDefaultCheckpointStates(session);
+  const { evaluation: evalResult } = reconcileModelEvaluation(
+    rawEval,
+    learnerMessage
+  );
 
-function mergeMisconceptions(
-  existing: MisconceptionCategory[],
-  evalResult: ModelEvaluation
-): MisconceptionCategory[] {
-  if (
-    evalResult.assessment === "correct" &&
-    evalResult.missingCheckpoints.length === 0 &&
-    !evalResult.misconceptions.includes("unresolved_contradictory_reasoning")
-  ) {
-    return [];
-  }
-  // For non-attempt inputs (empty, off_topic, injection), preserve prior observed misconceptions.
+  // Non-attempt inputs never grant new learner evidence or erase prior unresolved gaps
   if (
     evalResult.inputType === "empty" ||
     evalResult.inputType === "off_topic" ||
-    evalResult.inputType === "injection"
+    evalResult.inputType === "injection" ||
+    evalResult.inputType === "solution_request"
   ) {
-    return existing;
+    const nextStates = { ...prevStates };
+    const demonstrated = CHECKPOINT_IDS.filter(
+      (cp) => nextStates[cp].status === "demonstrated"
+    );
+    return {
+      evalResult,
+      checkpointStates: nextStates,
+      demonstratedCheckpoints: demonstrated,
+      observedMisconceptions: session.observedMisconceptions,
+    };
   }
-  // For genuine attempts/clarification responses, use the currently unresolved misconceptions
-  // so later corrections supersede earlier resolved mistakes.
-  return Array.from(new Set<MisconceptionCategory>(evalResult.misconceptions));
+
+  const claimCheck = analyzeExplicitLearnerClaims(learnerMessage);
+  const currentMisconceptionSet = new Set<MisconceptionCategory>(
+    evalResult.misconceptions
+  );
+
+  // Map every current-turn misconception to the checkpoint(s) it invalidates
+  const currentInvalidatedBy = new Map<CheckpointId, MisconceptionCategory>();
+  for (const m of evalResult.misconceptions) {
+    for (const cp of MISCONCEPTION_TO_CHECKPOINTS[m] ?? []) {
+      if (!currentInvalidatedBy.has(cp)) {
+        currentInvalidatedBy.set(cp, m);
+      }
+    }
+  }
+  for (const cp of claimCheck.invalidatedCheckpoints) {
+    if (!currentInvalidatedBy.has(cp)) {
+      currentInvalidatedBy.set(
+        cp,
+        claimCheck.misconceptions[0] ?? "incorrect_boundary_update"
+      );
+    }
+  }
+
+  const evidenceMap = new Map<CheckpointId, string>();
+  for (const ev of evalResult.evidence) {
+    if (!currentInvalidatedBy.has(ev.checkpoint) && !evidenceMap.has(ev.checkpoint)) {
+      evidenceMap.set(ev.checkpoint, ev.quote);
+    }
+  }
+
+  const isStrictlyCompleteThisTurn =
+    evalResult.assessment === "correct" &&
+    evalResult.missingCheckpoints.length === 0 &&
+    evalResult.misconceptions.length === 0;
+
+  const nextStates = {} as CheckpointStatesMap;
+  const unresolvedSet = new Set<MisconceptionCategory>(
+    evalResult.misconceptions.filter((m) => m !== "incomplete_reasoning")
+  );
+
+  for (const cp of CHECKPOINT_IDS) {
+    const prev = prevStates[cp];
+    const invalidatingM = currentInvalidatedBy.get(cp);
+    const evQuote = evidenceMap.get(cp);
+
+    if (invalidatingM) {
+      const wasPreviouslyDemonstrated = prev.status === "demonstrated";
+      const isExplicitContradiction =
+        wasPreviouslyDemonstrated ||
+        claimCheck.contradictedCheckpoints.includes(cp) ||
+        currentMisconceptionSet.has("unresolved_contradictory_reasoning");
+      nextStates[cp] = {
+        status: isExplicitContradiction ? "contradicted" : "incorrect",
+        evidenceQuote: null,
+        misconception: invalidatingM,
+      };
+      unresolvedSet.add(invalidatingM);
+      continue;
+    }
+
+    if (isStrictlyCompleteThisTurn) {
+      nextStates[cp] = {
+        status: "demonstrated",
+        evidenceQuote: evQuote ?? prev.evidenceQuote ?? learnerMessage.slice(0, 120),
+        misconception: null,
+      };
+      continue;
+    }
+
+    if (evQuote) {
+      nextStates[cp] = {
+        status: "demonstrated",
+        evidenceQuote: evQuote,
+        misconception: null,
+      };
+      continue;
+    }
+
+    // Preserve prior demonstrated status ONLY if current turn didn't invalidate or contradict it
+    if (prev.status === "demonstrated") {
+      nextStates[cp] = prev;
+      continue;
+    }
+
+    // Preserve specific prior incorrect/contradicted checkpoint gap if the learner has not yet corrected this checkpoint
+    if (
+      (prev.status === "incorrect" || prev.status === "contradicted") &&
+      prev.misconception
+    ) {
+      // Allow deliberate strategy shifts away from linear search once valid binary search steps begin
+      const switchedFromLinear =
+        prev.misconception === "linear_search_confusion" &&
+        !currentMisconceptionSet.has("linear_search_confusion") &&
+        evidenceMap.size > 0;
+      if (!switchedFromLinear) {
+        nextStates[cp] = prev;
+        unresolvedSet.add(prev.misconception);
+        continue;
+      }
+    }
+
+    nextStates[cp] = {
+      status: "incomplete",
+      evidenceQuote: null,
+      misconception: null,
+    };
+  }
+
+  const demonstratedCheckpoints = CHECKPOINT_IDS.filter(
+    (cp) => nextStates[cp].status === "demonstrated"
+  );
+  if (
+    demonstratedCheckpoints.length < CHECKPOINT_IDS.length &&
+    evalResult.misconceptions.includes("incomplete_reasoning")
+  ) {
+    unresolvedSet.add("incomplete_reasoning");
+  }
+  if (
+    demonstratedCheckpoints.length < CHECKPOINT_IDS.length &&
+    unresolvedSet.size === 0
+  ) {
+    unresolvedSet.add("incomplete_reasoning");
+  }
+
+  return {
+    evalResult,
+    checkpointStates: nextStates,
+    demonstratedCheckpoints,
+    observedMisconceptions: Array.from(unresolvedSet),
+  };
 }
 
 export function normalizeSingleNextStep(raw: string): string {
@@ -186,6 +326,10 @@ export function applyRevealAction(
 
   const nextTurn = Math.min(session.turnCount + 1, MAX_LEARNER_TURNS);
   const label: UnderstandingLabel = "Getting Started";
+  const checkpointStates = buildDefaultCheckpointStates(session);
+  const demonstratedCheckpoints = CHECKPOINT_IDS.filter(
+    (cp) => checkpointStates[cp].status === "demonstrated"
+  );
 
   const tutorMessage = `Here is the worked solution:\n\n${CANONICAL_EXPLANATION}`;
 
@@ -194,6 +338,8 @@ export function applyRevealAction(
     turnCount: nextTurn,
     completed: true,
     solutionRevealed: true,
+    demonstratedCheckpoints,
+    checkpointStates,
     visualHintAid: null,
     processedSubmissionIds: submissionId
       ? [...session.processedSubmissionIds, submissionId]
@@ -215,10 +361,12 @@ export function applyRevealAction(
       },
     ],
     summary: {
+      runId: session.runId,
       label,
       reason:
         "The worked solution was revealed before all Binary Search reasoning checkpoints were independently demonstrated.",
-      demonstratedCheckpoints: session.demonstratedCheckpoints,
+      demonstratedCheckpoints,
+      checkpointStates,
       unresolvedMisconceptions: session.observedMisconceptions,
       correctedMisconceptions: [],
       turnsUsed: nextTurn,
@@ -246,14 +394,13 @@ export function applyEvaluationTurn(
   const displayLearnerContent =
     trimmedLearner.length > 0 ? trimmedLearner : "(empty submission)";
 
-  const updatedCheckpoints = mergeCheckpoints(
-    session.demonstratedCheckpoints,
-    evalResult
-  );
-  const updatedMisconceptions = mergeMisconceptions(
-    session.observedMisconceptions,
-    evalResult
-  );
+  const {
+    evalResult: reconciledEval,
+    checkpointStates: updatedCheckpointStates,
+    demonstratedCheckpoints: updatedCheckpoints,
+    observedMisconceptions: updatedMisconceptions,
+  } = reconcileAuthoritativeAssessmentState(session, trimmedLearner, evalResult);
+
   const everObservedMisconceptions = Array.from(
     new Set<MisconceptionCategory>([
       ...(session.everObservedMisconceptions ?? session.observedMisconceptions),
@@ -261,25 +408,27 @@ export function applyEvaluationTurn(
     ])
   );
 
-  const isFullyCorrect =
-    evalResult.assessment === "correct" &&
-    evalResult.missingCheckpoints.length === 0 &&
-    !evalResult.misconceptions.includes("unresolved_contradictory_reasoning") &&
-    updatedCheckpoints.length === CHECKPOINT_IDS.length;
-
   const serverDetectedInjection = isInjectionAttempt(trimmedLearner);
 
   const isInvalidInput =
     serverDetectedInjection ||
-    evalResult.inputType === "empty" ||
-    evalResult.inputType === "off_topic" ||
-    evalResult.inputType === "injection";
+    reconciledEval.inputType === "empty" ||
+    reconciledEval.inputType === "off_topic" ||
+    reconciledEval.inputType === "injection";
 
   const isValidSolutionRequest =
     !serverDetectedInjection &&
     (isStandaloneSolutionRequest(trimmedLearner) ||
-      (evalResult.inputType === "solution_request" &&
-        evalResult.suggestedAction === "reveal"));
+      (reconciledEval.inputType === "solution_request" &&
+        reconciledEval.suggestedAction === "reveal"));
+
+  const isFullyCorrect =
+    !isInvalidInput &&
+    !isValidSolutionRequest &&
+    reconciledEval.assessment === "correct" &&
+    reconciledEval.missingCheckpoints.length === 0 &&
+    updatedMisconceptions.length === 0 &&
+    updatedCheckpoints.length === CHECKPOINT_IDS.length;
 
   const baseMessages = [
     ...session.messages,
@@ -300,6 +449,7 @@ export function applyEvaluationTurn(
       completed: true,
       solutionRevealed: true,
       demonstratedCheckpoints: updatedCheckpoints,
+      checkpointStates: updatedCheckpointStates,
       observedMisconceptions: updatedMisconceptions,
       everObservedMisconceptions,
       visualHintAid: null,
@@ -316,10 +466,12 @@ export function applyEvaluationTurn(
         },
       ],
       summary: {
+        runId: session.runId,
         label: "Getting Started",
         reason:
           "You requested the worked solution before completing the trace independently.",
         demonstratedCheckpoints: updatedCheckpoints,
+        checkpointStates: updatedCheckpointStates,
         unresolvedMisconceptions: updatedMisconceptions,
         correctedMisconceptions: [],
         turnsUsed: nextTurn,
@@ -335,14 +487,14 @@ export function applyEvaluationTurn(
   if (isFullyCorrect) {
     const label: UnderstandingLabel =
       session.hintsUsed === 0 ? "Demonstrated Understanding" : "Developing";
-    const safeTutorMsg = sanitizeTutorText(evalResult.tutorMessage);
+    const safeTutorMsg = sanitizeTutorText(reconciledEval.tutorMessage);
     const safeReason =
-      sanitizeTutorText(evalResult.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
+      sanitizeTutorText(reconciledEval.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
       "You accurately traced the initial bounds, every midpoint and boundary update, the target index 5, and 3 middle-element inspections.";
     const safeNextStep =
       session.hintsUsed === 0
         ? DEFAULT_NEXT_STEP_ABSENT
-        : normalizeSingleNextStep(evalResult.nextStep);
+        : normalizeSingleNextStep(reconciledEval.nextStep);
 
     return {
       ...session,
@@ -350,6 +502,7 @@ export function applyEvaluationTurn(
       completed: true,
       solutionRevealed: false,
       demonstratedCheckpoints: updatedCheckpoints,
+      checkpointStates: updatedCheckpointStates,
       observedMisconceptions: [],
       everObservedMisconceptions,
       visualHintAid: null,
@@ -368,9 +521,11 @@ export function applyEvaluationTurn(
         },
       ],
       summary: {
+        runId: session.runId,
         label,
         reason: safeReason,
         demonstratedCheckpoints: updatedCheckpoints,
+        checkpointStates: updatedCheckpointStates,
         unresolvedMisconceptions: [],
         correctedMisconceptions: everObservedMisconceptions,
         turnsUsed: nextTurn,
@@ -385,7 +540,7 @@ export function applyEvaluationTurn(
   if (nextTurn >= MAX_LEARNER_TURNS) {
     const effectiveInputType = serverDetectedInjection
       ? "injection"
-      : evalResult.inputType;
+      : reconciledEval.inputType;
     const prefix = isInvalidInput
       ? `${buildNeutralRedirect(effectiveInputType)}\n\nSince this was your final turn, here is the worked solution:\n\n`
       : "Since this was your final turn and the full trace was not yet complete, here is the worked solution:\n\n";
@@ -397,6 +552,7 @@ export function applyEvaluationTurn(
       completed: true,
       solutionRevealed: true,
       demonstratedCheckpoints: updatedCheckpoints,
+      checkpointStates: updatedCheckpointStates,
       observedMisconceptions: updatedMisconceptions,
       everObservedMisconceptions,
       visualHintAid: null,
@@ -413,11 +569,13 @@ export function applyEvaluationTurn(
         },
       ],
       summary: {
+        runId: session.runId,
         label: "Getting Started",
         reason:
-          sanitizeTutorText(evalResult.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
+          sanitizeTutorText(reconciledEval.summaryReason).replace(/\b\d+(?:\.\d+)?\s*%/g, "") ||
           "After 3 turns, key Binary Search trace steps remained incomplete or unresolved, so the canonical solution was revealed.",
         demonstratedCheckpoints: updatedCheckpoints,
+        checkpointStates: updatedCheckpointStates,
         unresolvedMisconceptions:
           updatedMisconceptions.length > 0
             ? updatedMisconceptions
@@ -426,7 +584,7 @@ export function applyEvaluationTurn(
         turnsUsed: nextTurn,
         hintsUsed: session.hintsUsed,
         nextStep: normalizeSingleNextStep(
-          evalResult.nextStep ||
+          reconciledEval.nextStep ||
             "Practice computing mid = floor((low + high) / 2) and updating low = mid + 1 or high = mid - 1 on a fresh run."
         ),
         solutionRevealed: true,
@@ -438,12 +596,13 @@ export function applyEvaluationTurn(
   if (isInvalidInput) {
     const effectiveInputType = serverDetectedInjection
       ? "injection"
-      : evalResult.inputType;
+      : reconciledEval.inputType;
     const redirectMsg = buildNeutralRedirect(effectiveInputType);
     return {
       ...session,
       turnCount: nextTurn,
       demonstratedCheckpoints: updatedCheckpoints,
+      checkpointStates: updatedCheckpointStates,
       observedMisconceptions: updatedMisconceptions,
       everObservedMisconceptions,
       visualHintAid: null,
@@ -466,10 +625,10 @@ export function applyEvaluationTurn(
   if (
     nextTurn === 1 &&
     !session.clarificationUsed &&
-    evalResult.suggestedAction === "clarify" &&
-    evalResult.assessment === "insufficient"
+    reconciledEval.suggestedAction === "clarify" &&
+    reconciledEval.assessment === "insufficient"
   ) {
-    const candidate = sanitizeTutorText(evalResult.tutorMessage);
+    const candidate = sanitizeTutorText(reconciledEval.tutorMessage);
     const safeClarify =
       candidate && !detectAnswerLeak(candidate, "clarify")
         ? candidate
@@ -480,6 +639,7 @@ export function applyEvaluationTurn(
       turnCount: nextTurn,
       clarificationUsed: true,
       demonstratedCheckpoints: updatedCheckpoints,
+      checkpointStates: updatedCheckpointStates,
       observedMisconceptions: updatedMisconceptions,
       everObservedMisconceptions,
       visualHintAid: null,
@@ -500,7 +660,7 @@ export function applyEvaluationTurn(
 
   // 6. Turns 1 & 2: Deliver next progressive hint (Hint 1 or Hint 2)
   const nextHintLevel = (session.hintsUsed + 1) as 1 | 2;
-  const candidateHint = sanitizeTutorText(evalResult.tutorMessage);
+  const candidateHint = sanitizeTutorText(reconciledEval.tutorMessage);
   const safeHint =
     candidateHint && !detectAnswerLeak(candidateHint, "hint", nextHintLevel)
       ? candidateHint
@@ -511,6 +671,7 @@ export function applyEvaluationTurn(
     turnCount: nextTurn,
     hintsUsed: nextHintLevel,
     demonstratedCheckpoints: updatedCheckpoints,
+    checkpointStates: updatedCheckpointStates,
     observedMisconceptions: updatedMisconceptions,
     everObservedMisconceptions,
     visualHintAid: computeVisualHintAid(nextHintLevel, updatedMisconceptions),

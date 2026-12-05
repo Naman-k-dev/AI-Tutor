@@ -1,8 +1,12 @@
 "use client";
 
-import { ArrowRight, Download } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Download, Printer } from "lucide-react";
+import { CONCEPT_CARD } from "@/lib/concept-card";
 import { buildAuthorizedLearningReportMarkdown } from "@/lib/report-export";
 import {
+  CHECKPOINT_IDS,
+  CHECKPOINT_STATUS_LABELS,
   MISCONCEPTION_LABELS,
   type TutorPublicState,
   type UnderstandingLabel,
@@ -12,6 +16,7 @@ import {
 interface UnderstandingSummaryPanelProps {
   summary: UnderstandingSummary;
   tutorState: TutorPublicState;
+  onActionNotice?: (notice: string) => void;
 }
 
 const RUBRIC_TIERS: readonly UnderstandingLabel[] = [
@@ -23,8 +28,14 @@ const RUBRIC_TIERS: readonly UnderstandingLabel[] = [
 export function UnderstandingSummaryPanel({
   summary,
   tutorState,
+  onActionNotice,
 }: UnderstandingSummaryPanelProps) {
+  const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
+
   const handleDownloadReport = () => {
+    if (!tutorState.completed || (summary.runId && summary.runId !== tutorState.runId)) {
+      return;
+    }
     const markdown = buildAuthorizedLearningReportMarkdown(tutorState);
     const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -35,7 +46,27 @@ export function UnderstandingSummaryPanel({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+
+    const msg = "Report download started.";
+    setDownloadFeedback(msg);
+    onActionNotice?.(msg);
   };
+
+  const handlePrintReport = () => {
+    if (typeof window === "undefined" || typeof window.print !== "function") {
+      const msg = "Print is unavailable in this browser.";
+      setDownloadFeedback(msg);
+      onActionNotice?.(msg);
+      return;
+    }
+    window.print();
+    onActionNotice?.("Print dialog opened for report / Save as PDF.");
+  };
+
+  const checkpointStates = summary.checkpointStates ?? tutorState.checkpointStates;
+  const labelMap = new Map(
+    CONCEPT_CARD.requiredExplanations.map((c) => [c.id, c.label])
+  );
 
   return (
     <section
@@ -78,6 +109,45 @@ export function UnderstandingSummaryPanel({
         {summary.reason}
       </p>
 
+      {checkpointStates && (
+        <div className="flex flex-col gap-1.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] p-3 text-xs">
+          <span className="font-mono-num text-[11px] font-medium uppercase tracking-wider text-[var(--mw-on-surface-muted)]">
+            Learner-Demonstrated Evidence ({summary.demonstratedCheckpoints.length}/5)
+          </span>
+          <div className="grid gap-1 sm:grid-cols-2">
+            {CHECKPOINT_IDS.map((cpId) => {
+              const cp = checkpointStates[cpId];
+              return (
+                <div
+                  key={cpId}
+                  className="flex items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="text-[var(--mw-on-surface)]">
+                    {labelMap.get(cpId) ?? cpId}
+                  </span>
+                  <span
+                    className={`font-mono-num font-medium ${
+                      cp.status === "demonstrated"
+                        ? "text-[var(--mw-success)]"
+                        : cp.status === "incorrect" || cp.status === "contradicted"
+                          ? "text-[var(--mw-error-fg)]"
+                          : "text-[var(--mw-on-surface-muted)]"
+                    }`}
+                  >
+                    {CHECKPOINT_STATUS_LABELS[cp.status]}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {summary.solutionRevealed && (
+            <span className="text-[11px] italic text-[var(--mw-on-surface-muted)]">
+              Note: Tutor-revealed worked solution is separate from independently demonstrated checkpoints above.
+            </span>
+          )}
+        </div>
+      )}
+
       {((summary.correctedMisconceptions?.length ?? 0) > 0 ||
         summary.unresolvedMisconceptions.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
@@ -116,15 +186,35 @@ export function UnderstandingSummaryPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownloadReport}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-3 py-1.5 text-xs font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)]"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          Download Learning Report
-        </button>
+        <div className="no-print flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePrintReport}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-[var(--mw-outline-variant)] bg-[var(--mw-surface)] px-3 py-1.5 text-xs font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)]"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            Print / Save as PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadReport}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-[var(--mw-outline)] bg-[var(--mw-surface)] px-3 py-1.5 text-xs font-medium text-[var(--mw-on-surface)] transition-colors hover:bg-[var(--mw-surface-high)]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Download Learning Report
+          </button>
+        </div>
       </div>
+
+      {downloadFeedback && (
+        <div
+          role="status"
+          className="no-print font-mono-num text-[11px] text-[var(--mw-secondary)]"
+        >
+          {downloadFeedback}
+        </div>
+      )}
     </section>
   );
 }
