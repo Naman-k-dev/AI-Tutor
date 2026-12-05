@@ -25,6 +25,12 @@ interface MentorPointCloudProps {
   onParticleCountChange?: (count: number) => void;
 }
 
+interface PointerTrackingState {
+  targetX: number;
+  targetY: number;
+  active: boolean;
+}
+
 class MentorWebGLErrorBoundary extends React.Component<
   { fallback: React.ReactNode; children: React.ReactNode; resetKey: number },
   { hasError: boolean }
@@ -94,48 +100,92 @@ const VERTEX_SHADER = `
   uniform float uTime;
   uniform float uAssemble;
   uniform float uSweep;
-  uniform vec2 uPointer;
+  uniform vec2 uHeadRot;     // (yaw, pitch) in radians for head/hair/ears/visor
+  uniform vec2 uTorsoRot;    // (yaw, pitch) in radians for collar/shoulders (~20% follow)
+  uniform vec3 uLightPos;    // 3D cursor-projected virtual light in local space
+  uniform float uLightStrength;
   uniform float uProcessing;
   uniform float uListening;
   uniform float uSpeaking;
   uniform float uResponding;
+  uniform float uCompleted;
   uniform float uMicLevel;
   uniform float uPixelRatio;
   uniform float uIsLight;
+  uniform float uReducedMotion;
 
   varying vec3 vColor;
   varying float vAlpha;
   varying float vShade;
+  varying float vCursorBoost;
   varying float vIsVisor;
   varying float vIsLight;
+
+  vec3 rotateYX(vec3 v, float yaw, float pitch) {
+    // Yaw around +Y
+    float cy = cos(yaw);
+    float sy = sin(yaw);
+    vec3 ry = vec3(
+      v.x * cy + v.z * sy,
+      v.y,
+      -v.x * sy + v.z * cy
+    );
+    // Pitch around +X
+    float cx = cos(pitch);
+    float sx = sin(pitch);
+    return vec3(
+      ry.x,
+      ry.y * cx - ry.z * sx,
+      ry.y * sx + ry.z * cx
+    );
+  }
 
   void main() {
     float delay = aRandom * 0.28;
     float localT = clamp((uAssemble - delay) / (1.0 - delay), 0.0, 1.0);
     float ease = 1.0 - pow(1.0 - localT, 3.0);
 
-    vec3 pos = mix(aRingPos, position, ease);
+    vec3 basePos = mix(aRingPos, position, ease);
 
-    float breathAmp = 0.0055 + uListening * (0.003 + uMicLevel * 0.009);
-    float breath = sin(uTime * (1.05 + uSpeaking * 1.4) + pos.y * 1.4) * breathAmp * ease;
+    // Smooth anatomical blend between torso/shoulders (partId == 2) and head/hair/ears/visor
+    float isTorso = step(1.5, aPart) * step(aPart, 2.5);
+    float neckBlend = smoothstep(-0.66, -0.24, position.y);
+    float headWeight = (1.0 - isTorso) * neckBlend;
+
+    float yaw = mix(uTorsoRot.x, uHeadRot.x, headWeight);
+    float pitch = mix(uTorsoRot.y, uHeadRot.y, headWeight);
+    vec3 pivot = mix(vec3(0.0, -0.95, 0.0), vec3(0.0, -0.34, -0.02), headWeight);
+
+    vec3 pos = rotateYX(basePos - pivot, yaw, pitch) + pivot;
+    vec3 articulatedNormal = normalize(rotateYX(aNormal, yaw, pitch));
+
+    // Gentle resting breath + audio/speaking modulation (kept static under reduced motion)
+    float breathAmp = (0.0055 + uListening * (0.003 + uMicLevel * 0.011)) * (1.0 - uReducedMotion);
+    float breath = sin(uTime * (1.05 + uSpeaking * 1.45) + pos.y * 1.4) * breathAmp * ease;
     pos.y += breath;
+    pos.z += uSpeaking * (1.0 - uReducedMotion) * (1.0 - isTorso) * sin(uTime * 5.2 + pos.y * 2.0) * 0.004;
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    vec3 viewNormal = normalize(normalMatrix * aNormal);
+    vec3 viewNormal = normalize(normalMatrix * articulatedNormal);
     vec3 viewDir = normalize(-mvPosition.xyz);
 
-    float lightOrbit = uProcessing * sin(uTime * 1.8) * 0.65;
-    vec3 keyDir = normalize(vec3(-0.45 + uPointer.x * 0.55 + lightOrbit, 0.55 + uPointer.y * 0.35, 0.8));
-    float diffuse = max(0.0, dot(viewNormal, keyDir));
+    // Ambient key direction + controlled orbit during AI evaluation
+    float lightOrbit = uProcessing * (1.0 - uReducedMotion) * sin(uTime * 2.1) * 0.72;
+    vec3 keyDir = normalize(vec3(-0.35 + uHeadRot.x * 0.4 + lightOrbit, 0.55 - uHeadRot.y * 0.3, 0.78));
+    float keyDiffuse = max(0.0, dot(viewNormal, keyDir));
+
+    // Interactive 3D projected virtual cursor light in local space
+    vec3 toLight = uLightPos - pos;
+    float lightDist = length(toLight);
+    vec3 lightDir = toLight / max(0.001, lightDist);
+    float cursorDiffuse = max(0.0, dot(articulatedNormal, lightDir));
+    float cursorAtten = 1.0 / (1.0 + lightDist * lightDist * 1.05);
+    float cursorSpot = (cursorDiffuse * 0.78 + 0.24) * cursorAtten * uLightStrength;
 
     float facing = max(0.0, dot(viewNormal, viewDir));
-    float rim = pow(1.0 - facing, 2.5) * 0.56;
-
-    vec2 screenPos = pos.xy * 0.8;
-    float ptrDist = length(screenPos - uPointer * vec2(0.85, 0.7));
-    float cursorGlow = exp(-ptrDist * 1.65) * 0.36;
+    float rim = pow(1.0 - facing, 2.35) * (0.48 + cursorSpot * 0.32);
 
     float sweepCoord = pos.x * 0.55 + pos.y * 0.85;
     float sweepBand = smoothstep(0.28, 0.0, abs(sweepCoord - uSweep))
@@ -143,27 +193,34 @@ const VERTEX_SHADER = `
 
     float isVisorLens = step(3.5, aPart);
     float glintCycle = mod(uTime * 0.45, 5.0);
-    float visorSweep = smoothstep(0.14, 0.0, abs((pos.x + 0.45) - glintCycle * 0.35)) * isVisorLens * 0.55;
+    float visorSweep = smoothstep(0.14, 0.0, abs((pos.x + 0.45) - glintCycle * 0.35))
+      * isVisorLens * 0.55 * (1.0 - uReducedMotion);
 
     float isVisor = step(2.5, aPart);
     float stateVisorPulse =
       isVisor * (
         uProcessing * (0.16 + 0.16 * sin(uTime * 3.6)) +
-        uListening * (0.14 + uMicLevel * 0.32) +
+        uListening * (0.14 + uMicLevel * 0.34) +
         uSpeaking * (0.14 + 0.14 * sin(uTime * 6.0)) +
-        uResponding * 0.25
+        uResponding * 0.24 +
+        uCompleted * 0.14
       );
 
-    float frontVisibility = smoothstep(-0.25, 0.35, facing);
+    float frontVisibility = smoothstep(-0.30, 0.32, facing);
 
     vColor = aColor;
     vIsVisor = isVisor;
     vIsLight = uIsLight;
-    vShade = clamp(0.26 + diffuse * 0.70 + rim + cursorGlow + sweepBand * 0.55 + visorSweep + stateVisorPulse + isVisor * 0.16, 0.18, 1.2);
-    vAlpha = mix(0.35, 0.90, ease) * mix(0.24, 1.0, frontVisibility);
+    vCursorBoost = clamp(cursorSpot, 0.0, 0.85);
+    vShade = clamp(
+      0.24 + keyDiffuse * 0.56 + rim + cursorSpot * 0.72 + sweepBand * 0.55 + visorSweep + stateVisorPulse + isVisor * 0.15,
+      0.16,
+      1.24
+    );
+    vAlpha = mix(0.35, 0.92, ease) * mix(0.26, 1.0, frontVisibility);
 
     float baseScale = mix(5.8, 5.1, step(0.5, uPixelRatio - 1.2));
-    float sizeBoost = 1.0 + sweepBand * 0.22 + visorSweep * 0.25 + uSpeaking * isVisor * 0.12;
+    float sizeBoost = 1.0 + vCursorBoost * 0.14 + sweepBand * 0.22 + visorSweep * 0.22 + uSpeaking * isVisor * 0.12;
     gl_PointSize = (aSize * sizeBoost * baseScale * uPixelRatio) / max(1.0, -mvPosition.z);
   }
 `;
@@ -172,6 +229,7 @@ const FRAGMENT_SHADER = `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vShade;
+  varying float vCursorBoost;
   varying float vIsVisor;
   varying float vIsLight;
 
@@ -182,15 +240,19 @@ const FRAGMENT_SHADER = `
 
     float gauss = exp(-dist2 * 14.0);
 
+    // Dark studio shading: sage/bone with restrained cream highlights near cursor light
     vec3 darkLit = vColor * vShade;
-    vec3 creamHighlight = vec3(0.94, 0.90, 0.78);
-    darkLit = mix(darkLit, creamHighlight, clamp((vShade - 0.82) * 0.65, 0.0, 0.58));
+    vec3 creamHighlight = vec3(0.95, 0.91, 0.79);
+    darkLit = mix(darkLit, creamHighlight, clamp((vShade - 0.80) * 0.58 + vCursorBoost * 0.22, 0.0, 0.60));
 
-    vec3 graphiteBase = vec3(0.14, 0.19, 0.14);
-    vec3 oliveHighlight = vec3(0.32, 0.42, 0.31);
-    vec3 tealVisor = vec3(0.19, 0.38, 0.36);
-    vec3 lightBody = mix(graphiteBase, oliveHighlight, clamp(vShade * 0.82, 0.0, 1.0));
-    vec3 lightLit = mix(lightBody, tealVisor, vIsVisor * 0.88);
+    // Warm-paper light shading: crisp charcoal-forest base brightening cleanly to warm olive/teal under cursor
+    vec3 graphiteBase = vec3(0.11, 0.16, 0.11);
+    vec3 oliveHighlight = vec3(0.36, 0.50, 0.35);
+    vec3 warmEdgeHighlight = vec3(0.48, 0.62, 0.46);
+    vec3 tealVisor = vec3(0.16, 0.42, 0.40);
+    vec3 lightBody = mix(graphiteBase, oliveHighlight, clamp(vShade * 0.72, 0.0, 1.0));
+    lightBody = mix(lightBody, warmEdgeHighlight, clamp(vCursorBoost * 0.55, 0.0, 0.65));
+    vec3 lightLit = mix(lightBody, tealVisor, vIsVisor * (0.78 + vCursorBoost * 0.2));
 
     vec3 finalColor = mix(darkLit, lightLit, vIsLight);
     float alpha = gauss * vAlpha;
@@ -257,6 +319,12 @@ function DustParticles({
   );
 }
 
+const MAX_HEAD_YAW_RAD = (30 * Math.PI) / 180; // ±30 degrees
+const MAX_HEAD_PITCH_RAD = (15 * Math.PI) / 180; // ±15 degrees
+const SHOULDER_FOLLOW_RATIO = 0.2; // 20% of head rotation
+const POINTER_FOLLOW_RATE = 6.5;
+const POINTER_RETURN_RATE = 2.5;
+
 function MentorBustScene({
   particleCount,
   reducedMotion,
@@ -264,7 +332,9 @@ function MentorBustScene({
   micLevel,
   isPaused,
   isLight,
-  onAssembleProgress,
+  pointerRef,
+  onAssembleProgressDom,
+  onAssembleDone,
 }: {
   particleCount: number;
   reducedMotion: boolean;
@@ -272,7 +342,9 @@ function MentorBustScene({
   micLevel: number | null;
   isPaused: boolean;
   isLight: boolean;
-  onAssembleProgress: (p: number) => void;
+  pointerRef: React.RefObject<PointerTrackingState>;
+  onAssembleProgressDom: (progress: number) => void;
+  onAssembleDone: () => void;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const geomRef = useRef<THREE.BufferGeometry>(null);
@@ -280,7 +352,16 @@ function MentorBustScene({
   const assembleRef = useRef(reducedMotion ? 1 : 0);
   const sweepRef = useRef(reducedMotion ? 2.4 : -1.9);
   const reportedDoneRef = useRef(reducedMotion);
-  const { pointer, gl } = useThree();
+  const smoothPtrRef = useRef({ x: 0, y: 0 });
+  const lightStrengthRef = useRef(0.35);
+
+  // Reusable math objects (zero allocations per frame)
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const lightPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.68));
+  const ndcVecRef = useRef(new THREE.Vector2(0, 0));
+  const hitVecRef = useRef(new THREE.Vector3(0, 0.3, 0.68));
+
+  const { gl } = useThree();
 
   const bust = useMemo(
     () => generateSculptedMaleBustPoints(particleCount),
@@ -293,14 +374,19 @@ function MentorBustScene({
       uTime: { value: 0 },
       uAssemble: { value: reducedMotion ? 1 : 0 },
       uSweep: { value: reducedMotion ? 2.4 : -1.9 },
-      uPointer: { value: new THREE.Vector2(0, 0) },
+      uHeadRot: { value: new THREE.Vector2(0, 0) },
+      uTorsoRot: { value: new THREE.Vector2(0, 0) },
+      uLightPos: { value: new THREE.Vector3(0, 0.15, 0.68) },
+      uLightStrength: { value: 0.4 },
       uProcessing: { value: 0 },
       uListening: { value: 0 },
       uSpeaking: { value: 0 },
       uResponding: { value: 0 },
+      uCompleted: { value: 0 },
       uMicLevel: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) },
       uIsLight: { value: 0 },
+      uReducedMotion: { value: reducedMotion ? 1 : 0 },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [gl]
@@ -322,29 +408,44 @@ function MentorBustScene({
     const u = materialRef.current.uniforms;
     u.uTime!.value = state.clock.elapsedTime;
     u.uIsLight!.value = isLight ? 1.0 : 0.0;
-    u.uProcessing!.value = mentorState === "processing" ? 1.0 : 0.0;
-    u.uListening!.value = mentorState === "listening" ? 1.0 : 0.0;
-    u.uSpeaking!.value = mentorState === "speaking" ? 1.0 : 0.0;
-    u.uResponding!.value = mentorState === "responding" ? 1.0 : 0.0;
-    u.uMicLevel!.value = micLevel ?? 0.25;
+    u.uReducedMotion!.value = reducedMotion ? 1.0 : 0.0;
+
+    // Smoothly transition application-state shader weights (zero abrupt snaps)
+    const stateRate = 1 - Math.exp(-5.0 * clampedDelta);
+    const lerpUniform = (name: string, target: number) => {
+      const cur = u[name]!.value as number;
+      u[name]!.value = cur + (target - cur) * stateRate;
+    };
+    lerpUniform("uProcessing", mentorState === "processing" ? 1.0 : 0.0);
+    lerpUniform("uListening", mentorState === "listening" ? 1.0 : 0.0);
+    lerpUniform("uSpeaking", mentorState === "speaking" ? 1.0 : 0.0);
+    lerpUniform("uResponding", mentorState === "responding" ? 1.0 : 0.0);
+    lerpUniform("uCompleted", mentorState === "completed" ? 1.0 : 0.0);
+    lerpUniform("uMicLevel", micLevel ?? 0.25);
 
     if (reducedMotion) {
       assembleRef.current = 1;
       u.uAssemble!.value = 1;
       if (!reportedDoneRef.current) {
         reportedDoneRef.current = true;
-        onAssembleProgress(1);
+        onAssembleProgressDom(1);
+        onAssembleDone();
       }
     } else if (assembleRef.current < 1) {
       assembleRef.current = Math.min(
         1,
-        assembleRef.current + clampedDelta / 2.6
+        assembleRef.current + clampedDelta / 2.2
       );
       u.uAssemble!.value = assembleRef.current;
-      onAssembleProgress(assembleRef.current);
+      onAssembleProgressDom(assembleRef.current);
+      if (assembleRef.current >= 0.995 && !reportedDoneRef.current) {
+        reportedDoneRef.current = true;
+        onAssembleDone();
+      }
     } else if (!reportedDoneRef.current) {
       reportedDoneRef.current = true;
-      onAssembleProgress(1);
+      onAssembleProgressDom(1);
+      onAssembleDone();
     }
 
     if (assembleRef.current >= 0.96 && sweepRef.current < 2.1 && !reducedMotion) {
@@ -352,23 +453,84 @@ function MentorBustScene({
       u.uSweep!.value = sweepRef.current;
     }
 
-    const targetX = reducedMotion ? 0 : pointer.x;
-    const targetY = reducedMotion ? 0 : pointer.y;
+    const ptr = pointerRef.current;
+    const isActive = Boolean(ptr?.active) && !reducedMotion;
+    const targetX = isActive ? ptr.targetX : 0;
+    const targetY = isActive ? ptr.targetY : 0;
+    const smoothRate = isActive ? POINTER_FOLLOW_RATE : POINTER_RETURN_RATE;
+    const alpha = 1 - Math.exp(-smoothRate * clampedDelta);
 
-    const uPtr = u.uPointer!.value as THREE.Vector2;
-    uPtr.x += (targetX - uPtr.x) * Math.min(1, clampedDelta * 4.5);
-    uPtr.y += (targetY - uPtr.y) * Math.min(1, clampedDelta * 4.5);
+    smoothPtrRef.current.x += (targetX - smoothPtrRef.current.x) * alpha;
+    smoothPtrRef.current.y += (targetY - smoothPtrRef.current.y) * alpha;
 
+    const sx = smoothPtrRef.current.x;
+    const sy = smoothPtrRef.current.y;
+
+    // Head yaw (±30 deg) & pitch (±15 deg) + subtle idle drift + shoulder follow (~20%)
+    const idleYaw = reducedMotion
+      ? 0
+      : Math.sin(state.clock.elapsedTime * 0.45) * 0.025 * (1 - Math.min(1, Math.hypot(sx, sy)));
+    const idlePitch = reducedMotion
+      ? 0
+      : Math.cos(state.clock.elapsedTime * 0.35) * 0.012;
+
+    // Gentle upward attentive focus while processing
+    const statePitchBias =
+      !reducedMotion && mentorState === "processing"
+        ? -0.05
+        : !reducedMotion && mentorState === "speaking"
+          ? Math.sin(state.clock.elapsedTime * 2.8) * 0.025
+          : 0;
+
+    const headYaw = reducedMotion ? 0 : sx * MAX_HEAD_YAW_RAD + idleYaw;
+    const headPitch = reducedMotion
+      ? 0
+      : -sy * MAX_HEAD_PITCH_RAD + idlePitch + statePitchBias;
+
+    const headVec = u.uHeadRot!.value as THREE.Vector2;
+    headVec.set(headYaw, headPitch);
+
+    const torsoVec = u.uTorsoRot!.value as THREE.Vector2;
+    torsoVec.set(
+      headYaw * SHOULDER_FOLLOW_RATIO,
+      headPitch * SHOULDER_FOLLOW_RATIO
+    );
+
+    // Project smoothed pointer through Three.js camera onto front 3D illumination plane
+    const ndc = ndcVecRef.current;
+    ndc.set(sx * 1.25, sy * 1.15);
+    const raycaster = raycasterRef.current;
+    raycaster.setFromCamera(ndc, state.camera);
+    const hit = raycaster.ray.intersectPlane(
+      lightPlaneRef.current,
+      hitVecRef.current
+    );
+    const lightUniform = u.uLightPos!.value as THREE.Vector3;
+    if (hit) {
+      // Shift world intersection into group local coordinates (group y = +0.28)
+      lightUniform.set(
+        THREE.MathUtils.clamp(hit.x, -1.35, 1.35),
+        THREE.MathUtils.clamp(hit.y - 0.28, -1.1, 0.9),
+        0.68
+      );
+    } else {
+      lightUniform.set(sx * 0.9, sy * 0.65 + 0.05, 0.68);
+    }
+
+    const targetStrength = isActive ? 1.05 : 0.42;
+    lightStrengthRef.current += (targetStrength - lightStrengthRef.current) * alpha;
+    u.uLightStrength!.value = lightStrengthRef.current;
+
+    // Restrained perspective shift on the scene group (zero React state; disabled under reduced motion)
     if (!reducedMotion) {
-      const idleYaw = Math.sin(state.clock.elapsedTime * 0.4) * 0.025;
-      const targetRotY = targetX * 0.14 + idleYaw;
-      const targetRotX = -targetY * 0.06;
-      groupRef.current.rotation.y +=
-        (targetRotY - groupRef.current.rotation.y) *
-        Math.min(1, clampedDelta * 3.2);
-      groupRef.current.rotation.x +=
-        (targetRotX - groupRef.current.rotation.x) *
-        Math.min(1, clampedDelta * 3.2);
+      const targetPosX = -sx * 0.045;
+      const targetPosY = 0.28 - sy * 0.025;
+      groupRef.current.position.x +=
+        (targetPosX - groupRef.current.position.x) * alpha;
+      groupRef.current.position.y +=
+        (targetPosY - groupRef.current.position.y) * alpha;
+    } else {
+      groupRef.current.position.set(0, 0.28, 0);
     }
   });
 
@@ -440,11 +602,9 @@ const FALLBACK_STIPPLE_DOTS: Array<{
     r: number;
     kind: "head" | "hair" | "visor" | "collar";
   }> = [];
-  // Sculpted 2D stipple grid for head, jawline, hair, visor, neck & broad shoulders
   for (let y = 26; y <= 188; y += 5) {
     for (let x = 24; x <= 156; x += 5) {
       const dx = x - 90;
-      // Head + jaw
       const headDist = (dx * dx) / (28 * 28) + ((y - 68) * (y - 68)) / (36 * 36);
       const inJaw =
         y > 68 && y <= 104 && Math.abs(dx) <= 27 - ((y - 68) / 36) * 15;
@@ -556,14 +716,23 @@ export function MentorPointCloud({
   onParticleCountChange,
 }: MentorPointCloudProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const ringCircleRef = useRef<SVGCircleElement | null>(null);
+  const pctTextRef = useRef<HTMLSpanElement | null>(null);
+  const touchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [webglOk] = useState<boolean>(() => isWebGLAvailable());
   const [contextLost, setContextLost] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
-  const [assembleProgress, setAssembleProgress] = useState<number>(
-    reducedMotion ? 1 : 0
-  );
+  const [assembleDone, setAssembleDone] = useState<boolean>(reducedMotion);
   const [isVisible, setIsVisible] = useState(true);
   const [isTabActive, setIsTabActive] = useState(true);
+
+  const pointerRef = useRef<PointerTrackingState>({
+    targetX: 0,
+    targetY: 0,
+    active: false,
+  });
 
   const userSelected2D = graphicsQuality === "2d";
   const canUseWebGL = webglOk && !userSelected2D && !contextLost;
@@ -576,6 +745,105 @@ export function MentorPointCloud({
   useEffect(() => {
     onParticleCountChange?.(particleCount);
   }, [particleCount, onParticleCountChange]);
+
+  // Workspace-wide pointer + touch tracking (no React state updates per move; passive listeners preserve mobile scroll)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const updateNormalizedPointer = (clientX: number, clientY: number) => {
+      const container = containerRef.current;
+      const vw = Math.max(window.innerWidth, 1);
+      const vh = Math.max(window.innerHeight, 1);
+
+      let cx = vw * 0.21;
+      let cy = vh * 0.5;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          cx = rect.left + rect.width * 0.5;
+          cy = rect.top + rect.height * 0.42;
+        }
+      }
+
+      // Asymmetric normalization across the full viewport relative to mentor's screen center
+      const rawX =
+        clientX >= cx
+          ? (clientX - cx) / Math.max(160, vw - cx)
+          : -(cx - clientX) / Math.max(120, cx);
+      const rawY =
+        clientY <= cy
+          ? (cy - clientY) / Math.max(120, cy)
+          : -(clientY - cy) / Math.max(160, vh - cy);
+
+      pointerRef.current.targetX = Math.max(-1, Math.min(1, rawX));
+      pointerRef.current.targetY = Math.max(-1, Math.min(1, rawY));
+      pointerRef.current.active = true;
+    };
+
+    const resetPointerToNeutral = () => {
+      pointerRef.current.targetX = 0;
+      pointerRef.current.targetY = 0;
+      pointerRef.current.active = false;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      updateNormalizedPointer(e.clientX, e.clientY);
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      updateNormalizedPointer(e.clientX, e.clientY);
+    };
+
+    const onMouseLeaveDoc = (e: MouseEvent) => {
+      if (!e.relatedTarget) {
+        resetPointerToNeutral();
+      }
+    };
+
+    const onTouchStartOrMove = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (!touch) return;
+      if (touchTimerRef.current) {
+        clearTimeout(touchTimerRef.current);
+        touchTimerRef.current = null;
+      }
+      updateNormalizedPointer(touch.clientX, touch.clientY);
+    };
+
+    const onTouchEnd = () => {
+      if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = setTimeout(() => {
+        resetPointerToNeutral();
+      }, 900);
+    };
+
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("mousemove", onMouseMove, { passive: true });
+    document.documentElement.addEventListener("mouseleave", onMouseLeaveDoc, {
+      passive: true,
+    });
+    window.addEventListener("blur", resetPointerToNeutral);
+    window.addEventListener("touchstart", onTouchStartOrMove, { passive: true });
+    window.addEventListener("touchmove", onTouchStartOrMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("mousemove", onMouseMove);
+      document.documentElement.removeEventListener(
+        "mouseleave",
+        onMouseLeaveDoc
+      );
+      window.removeEventListener("blur", resetPointerToNeutral);
+      window.removeEventListener("touchstart", onTouchStartOrMove);
+      window.removeEventListener("touchmove", onTouchStartOrMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -597,6 +865,25 @@ export function MentorPointCloud({
     return () => obs.disconnect();
   }, []);
 
+  // Clean up WebGL context listeners on unmount
+  useEffect(() => {
+    return () => {
+      const canvas = canvasElRef.current;
+      if (canvas) {
+        canvasElRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleAssembleProgressDom = (p: number) => {
+    if (ringCircleRef.current) {
+      ringCircleRef.current.style.strokeDashoffset = String(94.2 * (1 - p));
+    }
+    if (pctTextRef.current) {
+      pctTextRef.current.textContent = `${Math.round(p * 100)}%`;
+    }
+  };
+
   const handleRetry3D = () => {
     if (retryCount >= 2) return;
     setRetryCount((c) => c + 1);
@@ -615,8 +902,7 @@ export function MentorPointCloud({
     );
   }
 
-  const effectiveProgress = reducedMotion ? 1 : assembleProgress;
-  const pct = Math.round(effectiveProgress * 100);
+  const showLoader = !reducedMotion && !assembleDone;
   const isPaused = !isVisible || !isTabActive;
   const isLight = theme === "light";
 
@@ -633,7 +919,10 @@ export function MentorPointCloud({
         />
       }
     >
-      <div ref={containerRef} className="relative h-full w-full select-none">
+      <div
+        ref={containerRef}
+        className="relative h-full w-full touch-pan-y select-none"
+      >
         <Canvas
           key={retryCount}
           dpr={[1, 1.75]}
@@ -645,6 +934,7 @@ export function MentorPointCloud({
           }}
           onCreated={({ gl }) => {
             const canvas = gl.domElement;
+            canvasElRef.current = canvas;
             const onLost = (e: Event) => {
               e.preventDefault();
               setContextLost(true);
@@ -663,11 +953,13 @@ export function MentorPointCloud({
             micLevel={micLevel}
             isPaused={isPaused}
             isLight={isLight}
-            onAssembleProgress={setAssembleProgress}
+            pointerRef={pointerRef}
+            onAssembleProgressDom={handleAssembleProgressDom}
+            onAssembleDone={() => setAssembleDone(true)}
           />
         </Canvas>
 
-        {effectiveProgress < 0.99 && (
+        {showLoader && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="flex flex-col items-center gap-2">
               <svg className="h-11 w-11 -rotate-90" viewBox="0 0 36 36">
@@ -680,6 +972,7 @@ export function MentorPointCloud({
                   strokeWidth="1.5"
                 />
                 <circle
+                  ref={ringCircleRef}
                   cx="18"
                   cy="18"
                   r="15"
@@ -687,12 +980,15 @@ export function MentorPointCloud({
                   stroke="var(--mw-secondary)"
                   strokeWidth="1.5"
                   strokeDasharray="94.2"
-                  strokeDashoffset={94.2 * (1 - effectiveProgress)}
+                  strokeDashoffset="94.2"
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="font-mono-num text-[11px] tracking-wider text-[var(--mw-on-surface-muted)]">
-                {pct}%
+              <span
+                ref={pctTextRef}
+                className="font-mono-num text-[11px] tracking-wider text-[var(--mw-on-surface-muted)]"
+              >
+                0%
               </span>
             </div>
           </div>

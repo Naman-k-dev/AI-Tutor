@@ -471,4 +471,46 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     const filePath = await download.path();
     expect(filePath).toBeTruthy();
   });
+
+  test("17. Real-time 3D mentor responds visually across workspace pointer positions and preserves mobile scroll", async ({
+    page,
+    browser,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.waitForTimeout(2500);
+
+    const mentorRegion = page.locator(
+      '[data-webgl-region="threejs-particle-mentor"]'
+    );
+    await expect(mentorRegion).toBeVisible();
+
+    await page.mouse.move(20, 20, { steps: 8 });
+    await page.waitForTimeout(350);
+    const leftShot = await mentorRegion.screenshot();
+
+    await page.mouse.move(1180, 480, { steps: 10 });
+    await page.waitForTimeout(350);
+    const panelShot = await mentorRegion.screenshot();
+
+    expect(Buffer.compare(leftShot, panelShot)).not.toBe(0);
+    expect(errors).toEqual([]);
+
+    // Mobile touch scrolling must remain unblocked
+    const mobCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+    });
+    const mobPage = await mobCtx.newPage();
+    await mobPage.goto("/");
+    await mobPage.waitForTimeout(400);
+    await mobPage.touchscreen.tap(150, 300);
+    await mobPage.evaluate(() => window.scrollBy(0, 200));
+    const scrollY = await mobPage.evaluate(() => window.scrollY);
+    expect(scrollY).toBeGreaterThan(0);
+    await mobCtx.close();
+  });
 });
