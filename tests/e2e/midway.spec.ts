@@ -128,7 +128,9 @@ test.describe("MIDWAY End-to-End Browser Verification", () => {
     await expect(
       page.getByText("Array: [3, 8, 12, 17, 23, 31, 38, 42, 56]")
     ).toBeVisible();
-    await page.getByRole("button", { name: "2D View" }).click();
+    await expect(
+      page.getByRole("region", { name: "MIDWAY 3D Point-Cloud AI Mentor" })
+    ).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Binary Search Array Representation" })
     ).toBeVisible();

@@ -7,6 +7,7 @@
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --accent-teal: #5eead4;
+  --accent-cream: #f5efe6;
   --accent-amber: #fbbf24;
   --border-hairline: rgba(148, 163, 184, 0.16);
 }
@@ -22,6 +23,12 @@ body {
 .font-mono-num {
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* Subtle film grain overlay */
+.film-grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.032;
 }
 
 /* Custom thin scrollbar for chat & evidence panels */

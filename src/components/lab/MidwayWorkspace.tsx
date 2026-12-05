@@ -35,8 +35,21 @@ const LabCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[260px] w-full items-center justify-center rounded-lg border border-slate-700/50 bg-[#080D17] text-xs text-[#94A3B8] sm:h-[320px]">
-        Loading 3D Search Laboratory...
+      <div className="flex h-[240px] w-full items-center justify-center rounded-lg border border-slate-700/50 bg-[#080D17] text-xs text-[#94A3B8]">
+        Loading 3D Array Blocks...
+      </div>
+    ),
+  }
+);
+
+const MentorPointCloud = dynamic(
+  () =>
+    import("@/components/lab/MentorPointCloud").then((m) => m.MentorPointCloud),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center text-xs text-[#94A3B8]">
+        Initializing AI Mentor...
       </div>
     ),
   }
@@ -56,7 +69,7 @@ export function MidwayWorkspace() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isStarting, setIsStarting] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
   const [showConceptDrawer, setShowConceptDrawer] = useState(false);
   const [showMobileCheckpoints, setShowMobileCheckpoints] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() =>
@@ -299,9 +312,15 @@ export function MidwayWorkspace() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#080D17] text-[#F1F5F9]">
+      <div className="relative min-h-screen bg-[#080D17] text-[#F1F5F9]">
+        {/* Subtle film-grain atmosphere */}
+        <div
+          aria-hidden="true"
+          className="film-grain-overlay pointer-events-none fixed inset-0 z-0"
+        />
+
         {/* Compact Brand Header */}
-        <header className="border-b border-slate-800/90 bg-[#080D17]/95">
+        <header className="relative z-10 border-b border-slate-800/90 bg-[#080D17]/95">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="flex items-baseline gap-3">
               <h1 className="text-lg font-bold tracking-tight text-[#F1F5F9]">
@@ -359,7 +378,7 @@ export function MidwayWorkspace() {
         {/* Persistent Practice Problem Bar */}
         <section
           aria-label="Practice Problem"
-          className="border-b border-slate-800/80 bg-[#0D1524]"
+          className="relative z-10 border-b border-slate-800/80 bg-[#0D1524]"
         >
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
             <div className="flex flex-wrap items-center gap-3">
@@ -378,19 +397,19 @@ export function MidwayWorkspace() {
               <button
                 type="button"
                 onClick={() =>
-                  setViewMode((prev) => (prev === "3d" ? "2d" : "3d"))
+                  setViewMode((prev) => (prev === "2d" ? "3d" : "2d"))
                 }
                 className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-[#111C2D] px-2.5 py-1 text-xs text-[#94A3B8] transition hover:border-slate-500 hover:text-[#F1F5F9]"
               >
-                {viewMode === "3d" ? (
+                {viewMode === "2d" ? (
                   <>
-                    <Grid2x2 className="h-3.5 w-3.5" />
-                    2D View
+                    <Box className="h-3.5 w-3.5" />
+                    3D Array
                   </>
                 ) : (
                   <>
-                    <Box className="h-3.5 w-3.5" />
-                    3D View
+                    <Grid2x2 className="h-3.5 w-3.5" />
+                    2D Array
                   </>
                 )}
               </button>
@@ -459,9 +478,35 @@ export function MidwayWorkspace() {
         )}
 
         {/* Main Workspace Grid */}
-        <main className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
-          {/* Left / Dominant Column: 3D Lab + Replay + Evidence */}
+        <main className="relative z-10 mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
+          {/* Left / Centerpiece Column: Point-Cloud AI Mentor + Array + Replay */}
           <div className="space-y-4 lg:col-span-7">
+            {/* Immersive 3D Point-Cloud Mentor Stage */}
+            <div
+              className="relative h-[280px] w-full overflow-hidden rounded-lg border border-slate-800/90 bg-[radial-gradient(ellipse_at_center,rgba(94,234,212,0.06)_0%,rgba(8,13,23,1)_72%)] sm:h-[360px] lg:h-[400px]"
+              role="region"
+              aria-label="MIDWAY 3D Point-Cloud AI Mentor"
+            >
+              <MentorPointCloud
+                reducedMotion={reducedMotion}
+                isEvaluating={isSubmitting}
+                isCompleted={Boolean(tutorState?.completed)}
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#080D17]/95 via-[#080D17]/55 to-transparent px-4 pb-3 pt-8">
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#5EEAD4]/80">
+                    Socratic Companion
+                  </p>
+                  <p className="text-xs text-[#F5EFE6]/80">
+                    Every answer begins with a better question.
+                  </p>
+                </div>
+                <span className="hidden text-[11px] text-[#94A3B8] sm:inline">
+                  Move cursor to illuminate
+                </span>
+              </div>
+            </div>
+
             {viewMode === "3d" ? (
               <LabCanvas
                 replayStep={activeReplayStep}
